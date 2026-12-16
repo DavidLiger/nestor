@@ -10,6 +10,13 @@ const schemaClaudeCli = z.object({
   delaiSecondes: z.number().int().min(10).max(3600).default(300),
 });
 
+const schemaPatchs = z.object({
+  /** Réponse « fichier entier » permise pour un fichier existant de ce nombre de lignes au plus. */
+  seuilFichierEntier: z.number().int().min(0).max(100000).default(300),
+  /** Fichier plus gros : exclu de l'extraction. */
+  tailleMaxExtractionKo: z.number().int().min(1).max(10240).default(256),
+});
+
 export const schemaConfig = z.object({
   port: z.number().int().min(1024).max(65535).default(4317),
   motDePasse: z.string().startsWith('scrypt$').optional(),
@@ -20,6 +27,7 @@ export const schemaConfig = z.object({
       claudeCli: schemaClaudeCli.prefault({}),
     })
     .prefault({}),
+  patchs: schemaPatchs.prefault({}),
 });
 
 export type Config = z.infer<typeof schemaConfig>;
