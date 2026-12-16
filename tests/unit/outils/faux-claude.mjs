@@ -1,12 +1,13 @@
 // Faux « claude -p » pour les tests unitaires : aucun appel réel.
-// Comportement choisi par FAUX_CLAUDE_MODE (ok, lent, erreur-api, outils, sans-resultat, ecrit, non-json).
+// Comportement choisi par FAUX_CLAUDE_MODE (ok, lent, erreur-api, outils, sans-resultat, ecrit, non-json) ;
+// version annoncée dans le message d'initialisation : FAUX_CLAUDE_VERSION.
 import fs from 'node:fs';
 
 const mode = process.env.FAUX_CLAUDE_MODE ?? 'ok';
 const args = process.argv.slice(2);
 const ecrire = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 const init = (tools = []) =>
-  ecrire({ type: 'system', subtype: 'init', cwd: process.cwd(), tools, mcp_servers: [], model: 'claude-faux-1', claude_code_version: '0.0.0-faux' });
+  ecrire({ type: 'system', subtype: 'init', cwd: process.cwd(), tools, mcp_servers: [], model: 'claude-faux-1', claude_code_version: process.env.FAUX_CLAUDE_VERSION ?? '0.0.0-faux' });
 const usage = { input_tokens: 12, cache_creation_input_tokens: 100, cache_read_input_tokens: 3000, output_tokens: 7 };
 
 let entree = '';

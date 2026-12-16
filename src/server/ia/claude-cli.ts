@@ -145,7 +145,7 @@ export class FournisseurClaudeCli implements FournisseurIA {
 
       const minuteur = setTimeout(() => {
         arreterArbre(enfant);
-        terminer(new ErreurIA('delai', `Délai dépassé (${Math.round(delaiMs / 1000)} s)`, { modele, dureeMs: Date.now() - debut }));
+        terminer(new ErreurIA('delai', `Délai dépassé (${Math.round(delaiMs / 1000)} s)`, { modele, dureeMs: Date.now() - debut, details: init }));
       }, delaiMs);
 
       const traiterLigne = (ligne: string) => {
@@ -162,7 +162,7 @@ export class FournisseurClaudeCli implements FournisseurIA {
           const mcp = Array.isArray(msg.mcp_servers) ? msg.mcp_servers : [];
           init = { outils, mcp, cwd: msg.cwd, versionClaudeCode: msg.claude_code_version };
           if (outils.length || mcp.length) {
-            refus = new ErreurIA('outils', `Outils exposés, appel refusé : ${JSON.stringify({ outils, mcp })}`, { modele });
+            refus = new ErreurIA('outils', `Outils exposés, appel refusé : ${JSON.stringify({ outils, mcp })}`, { modele, details: init });
             arreterArbre(enfant);
           }
         } else if (msg.type === 'result') {
@@ -197,7 +197,7 @@ export class FournisseurClaudeCli implements FournisseurIA {
           apres = '(illisible)';
         }
         if (apres !== avant) {
-          return terminer(new ErreurIA('fichiers', `Le dossier neutre a changé pendant l'appel :\n${apres}`, { modele, dureeMs }));
+          return terminer(new ErreurIA('fichiers', `Le dossier neutre a changé pendant l'appel :\n${apres}`, { modele, dureeMs, details: init }));
         }
         if (!init.outils) {
           return terminer(new ErreurIA('sortie', `Message d'initialisation absent (code ${code}) : ${erreurs.trim() || '(stderr vide)'}`, { modele, dureeMs }));
