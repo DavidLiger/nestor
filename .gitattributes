@@ -1,0 +1,2 @@
+# Fichiers Windows : CRLF conservés tels quels (cmd.exe gère mal les .cmd en LF)
+*.cmd -text

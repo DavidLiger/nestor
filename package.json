@@ -1,0 +1,53 @@
+{
+  "name": "nestor",
+  "version": "0.1.0",
+  "description": "Nestor — assistant de développement local (serveur Node + web app)",
+  "scripts": {
+    "dev": "concurrently -k -n serveur,web \"tsx watch src/server/index.ts\" \"vite\"",
+    "build": "tsc -p tsconfig.server.json && tsc -p src/web/tsconfig.json && vite build",
+    "start": "node --disable-warning=ExperimentalWarning dist/server/index.js",
+    "mot-de-passe": "node dist/server/cli/definir-mot-de-passe.js",
+    "test": "vitest run",
+    "test:e2e": "node scripts/playwright.mjs test",
+    "verifier": "tsc -p tsconfig.json",
+    "navigateurs": "node scripts/playwright.mjs install chromium"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DavidLiger/nestor.git"
+  },
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/DavidLiger/nestor/issues"
+  },
+  "homepage": "https://github.com/DavidLiger/nestor#readme",
+  "dependencies": {
+    "@hono/node-server": "^2.1.13",
+    "hono": "^5.0.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2"
+  },
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  }
+}

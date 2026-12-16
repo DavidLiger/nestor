@@ -1,0 +1,109 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { Hono } from 'hono';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { secureHeaders } from 'hono/secure-headers';
+import { serveStatic } from '@hono/node-server/serve-static';
+import { lireConfig } from './config.js';
+import { Etat } from './etat.js';
+import type { Journal } from './journal.js';
+import { verifierMotDePasse } from './motdepasse.js';
+
+const COOKIE = 'nestor_session';
+const ECHECS_MAX = 5;
+const BLOCAGE_MS = 60_000;
+
+export type OptionsApp = {
+  donnees: string;
+  dossierWeb: string;
+  version: string;
+  journal: Journal;
+};
+
+export function creerApp({ donnees, dossierWeb, version, journal }: OptionsApp) {
+  const etat = new Etat(donnees);
+  const demarreLe = new Date();
+  // Nestor n'écoute que sur 127.0.0.1 (tailscale serve est en local) : un seul compteur global suffit.
+  let echecs = 0;
+  let bloqueJusqua = 0;
+
+  const app = new Hono();
+  app.use(secureHeaders());
+
+  // HTTPS derrière tailscale serve ; en local (http://127.0.0.1) le cookie ne peut pas être « Secure ».
+  const estHttps = (url: string, proto: string | undefined) =>
+    proto === 'https' || new URL(url).protocol === 'https:' || !/^(127\.0\.0\.1|localhost|\[::1\])$/.test(new URL(url).hostname);
+
+  app.get('/api/sante', (c) => c.json({ ok: true }));
+
+  app.post('/api/connexion', async (c) => {
+    const maintenant = Date.now();
+    if (maintenant < bloqueJusqua) {
+      return c.json({ erreur: 'Trop de tentatives. Réessaie dans une minute.' }, 429);
+    }
+    const config = lireConfig(donnees);
+    if (!config.motDePasse) {
+      return c.json({ erreur: 'Mot de passe non défini : lancer definir-mot-de-passe.cmd sur le PC.' }, 503);
+    }
+    const corps = (await c.req.json().catch(() => ({}))) as { motDePasse?: unknown } | null;
+    const motDePasse = typeof corps?.motDePasse === 'string' ? corps.motDePasse : '';
+    if (!motDePasse || !(await verifierMotDePasse(motDePasse, config.motDePasse))) {
+      echecs += 1;
+      if (echecs >= ECHECS_MAX) {
+        bloqueJusqua = maintenant + BLOCAGE_MS;
+        echecs = 0;
+        journal('ALERTE', `Connexion bloquée 60 s après ${ECHECS_MAX} échecs`);
+      }
+      journal('ALERTE', 'Échec de connexion');
+      return c.json({ erreur: 'Mot de passe incorrect.' }, 401);
+    }
+    echecs = 0;
+    const dureeMs = config.dureeSessionJours * 24 * 3600 * 1000;
+    setCookie(c, COOKIE, etat.creerSession(dureeMs), {
+      httpOnly: true,
+      sameSite: 'Strict',
+      secure: estHttps(c.req.url, c.req.header('x-forwarded-proto')),
+      path: '/',
+      maxAge: Math.floor(dureeMs / 1000),
+    });
+    journal('INFO', 'Connexion réussie');
+    return c.json({ ok: true });
+  });
+
+  app.post('/api/deconnexion', (c) => {
+    etat.supprimerSession(getCookie(c, COOKIE));
+    deleteCookie(c, COOKIE, { path: '/' });
+    return c.json({ ok: true });
+  });
+
+  // Tout le reste de /api demande une session.
+  app.use('/api/*', async (c, suite) => {
+    if (!etat.sessionValide(getCookie(c, COOKIE))) return c.json({ erreur: 'Non connecté.' }, 401);
+    await suite();
+  });
+
+  app.get('/api/etat', (c) =>
+    c.json({
+      nom: 'Nestor',
+      version,
+      enMarche: true,
+      demarreLe: demarreLe.toISOString(),
+      dureeSecondes: Math.round((Date.now() - demarreLe.getTime()) / 1000),
+      node: process.version,
+      plateforme: `${process.platform} ${process.arch}`,
+      donnees,
+    }),
+  );
+
+  app.all('/api/*', (c) => c.json({ erreur: 'Introuvable.' }, 404));
+
+  // Interface (web app construite par Vite) ; repli sur index.html pour les routes de l'interface.
+  app.use('/*', serveStatic({ root: dossierWeb }));
+  app.get('*', (c) => {
+    const index = path.join(dossierWeb, 'index.html');
+    if (!fs.existsSync(index)) return c.text('Interface non construite : lancer « npm run build ».', 500);
+    return c.html(fs.readFileSync(index, 'utf8'));
+  });
+
+  return { app, fermer: () => etat.fermer() };
+}
