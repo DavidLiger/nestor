@@ -3,10 +3,23 @@ import path from 'node:path';
 import YAML from 'yaml';
 import { z } from 'zod';
 
+const schemaClaudeCli = z.object({
+  /** « claude » (cherché dans le PATH) ou chemin complet de l'exécutable. */
+  executable: z.string().min(1).default('claude'),
+  modeleParDefaut: z.string().min(1).default('sonnet'),
+  delaiSecondes: z.number().int().min(10).max(3600).default(300),
+});
+
 export const schemaConfig = z.object({
   port: z.number().int().min(1024).max(65535).default(4317),
   motDePasse: z.string().startsWith('scrypt$').optional(),
   dureeSessionJours: z.number().int().min(1).max(365).default(30),
+  ia: z
+    .object({
+      fournisseur: z.enum(['claude-cli']).default('claude-cli'),
+      claudeCli: schemaClaudeCli.prefault({}),
+    })
+    .prefault({}),
 });
 
 export type Config = z.infer<typeof schemaConfig>;

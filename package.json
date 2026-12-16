@@ -7,6 +7,7 @@
     "build": "tsc -p tsconfig.server.json && tsc -p src/web/tsconfig.json && vite build",
     "start": "node --disable-warning=ExperimentalWarning dist/server/index.js",
     "mot-de-passe": "node dist/server/cli/definir-mot-de-passe.js",
+    "ia:essai": "node --disable-warning=ExperimentalWarning dist/server/cli/essai-ia.js",
     "test": "vitest run",
     "test:e2e": "node scripts/playwright.mjs test",
     "verifier": "tsc -p tsconfig.json",
