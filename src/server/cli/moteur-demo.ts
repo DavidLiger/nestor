@@ -13,7 +13,8 @@ import { parseArgs } from 'node:util';
 import { dossierDonnees, racineDepot } from '../chemins.js';
 import { lireConfig } from '../config.js';
 import { Etat } from '../etat.js';
-import { creerMoteurNestor, DUREE_COMMANDE_DEMO_S, MACHINE_DEMO } from '../moteur/demo.js';
+import { DUREE_COMMANDE_DEMO_S, MACHINE_DEMO } from '../moteur/demo.js';
+import { creerMoteurNestor } from '../moteur/nestor.js';
 import { INTERROMPUE, type Passage, type Tache } from '../moteur/file.js';
 
 const { values: opt, positionals } = parseArgs({ allowPositionals: true, options: { demarrer: { type: 'boolean', default: false } } });

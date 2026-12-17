@@ -23,6 +23,22 @@ export interface AppelIA {
   versionClaudeCode: string | null;
 }
 
+export interface BilanAppels {
+  appels: number;
+  erreurs: number;
+  entree: number;
+  cacheCreation: number;
+  cacheLecture: number;
+  /** entree + cacheCreation + cacheLecture */
+  totalEntree: number;
+  sortie: number;
+  /** Durée cumulée des appels. */
+  dureeMs: number;
+  /** Coût indiqué par le fournisseur (abonnement : indicatif), null si inconnu. */
+  coutUsd: number | null;
+  parModele: { modele: string; appels: number }[];
+}
+
 export interface Alerte {
   id: number;
   creeLe: number;
@@ -136,6 +152,23 @@ export class Etat {
 
   marquerAlerteFaite(id: number): void {
     this.db.prepare('UPDATE alertes SET faite_le = ? WHERE id = ?').run(Date.now(), id);
+  }
+
+  /** Bilan des appels d'IA dont le motif commence par prefixe (ex. tous les appels d'une tâche de lot). */
+  bilanAppelsIA(prefixe: string): BilanAppels {
+    const l = this.db
+      .prepare(
+        `SELECT COUNT(*) AS appels, COALESCE(SUM(statut <> 'ok'), 0) AS erreurs,
+          COALESCE(SUM(tokens_entree), 0) AS entree, COALESCE(SUM(tokens_cache_creation), 0) AS cacheCreation,
+          COALESCE(SUM(tokens_cache_lecture), 0) AS cacheLecture, COALESCE(SUM(tokens_sortie), 0) AS sortie,
+          COALESCE(SUM(duree_ms), 0) AS dureeMs, SUM(cout_usd) AS coutUsd
+         FROM appels_ia WHERE substr(motif, 1, length(?)) = ?`,
+      )
+      .get(prefixe, prefixe) as Omit<BilanAppels, 'totalEntree' | 'parModele'>;
+    const parModele = this.db
+      .prepare(`SELECT modele, COUNT(*) AS appels FROM appels_ia WHERE substr(motif, 1, length(?)) = ? GROUP BY modele ORDER BY modele`)
+      .all(prefixe, prefixe) as unknown as { modele: string; appels: number }[];
+    return { ...l, totalEntree: l.entree + l.cacheCreation + l.cacheLecture, parModele };
   }
 
   /** Derniers appels d'IA, du plus récent au plus ancien. */

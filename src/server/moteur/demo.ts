@@ -1,16 +1,11 @@
 /**
- * Machine de démonstration du lot L1-04 (remplacée par la machine de lot réelle en L1-06) :
- * IA simulée → commande déclarée → attente d'une décision de David → fin.
+ * Machine de démonstration du lot L1-04 : IA simulée → commande déclarée → attente d'une décision de David → fin.
+ * Gardée à côté de la machine de lot (L1-06) pour la preuve de redémarrage (moteur:demo preuve).
  */
-import fs from 'node:fs';
 import path from 'node:path';
 import { tokensVides, type FournisseurIA, type ReponseIA } from '../ia/types.js';
-import type { Journal } from '../journal.js';
-import { Executeur, type DeclarationsCommandes } from './commandes.js';
-import { FileTaches } from './file.js';
-import { gestionnaireCommande, gestionnaireIA } from './gestionnaires.js';
+import type { DeclarationsCommandes } from './commandes.js';
 import type { DefinitionMachine } from './machine.js';
-import { Moteur } from './moteur.js';
 
 export const MACHINE_DEMO: DefinitionMachine = {
   nom: 'demo',
@@ -53,19 +48,4 @@ export class FournisseurSimule implements FournisseurIA {
     await new Promise((r) => setTimeout(r, this.dureeMs));
     return { texte: 'OK (réponse simulée)', fournisseur: this.nom, modele: 'simule', tokens: tokensVides(), dureeMs: this.dureeMs };
   }
-}
-
-/** Moteur de Nestor pour ce lot : machine de démonstration, IA simulée, commandes de démonstration. */
-export function creerMoteurNestor(donnees: string, journal?: Journal): Moteur {
-  fs.mkdirSync(path.join(donnees, 'moteur-demo'), { recursive: true });
-  return new Moteur({
-    file: new FileTaches(donnees),
-    machines: [MACHINE_DEMO],
-    gestionnaires: {
-      ia: gestionnaireIA(new FournisseurSimule()),
-      commande: gestionnaireCommande(new Executeur(commandesDemo(donnees))),
-    },
-    dossierPreuves: path.join(donnees, 'preuves'),
-    journal,
-  });
 }

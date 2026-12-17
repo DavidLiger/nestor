@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { verifierPlan } from './chemins.js';
 import { commitCourant, entreeHead, gitOk, racineDepot } from './git.js';
@@ -15,6 +16,11 @@ export interface OptionsExtraction {
   seuilFichierEntier?: number;
   tailleMaxOctets?: number;
   motifsExclus?: readonly string[];
+  /**
+   * head (défaut) : fichiers lus au commit courant. travail : fichiers lus sur le disque (lot en cours,
+   * patchs déjà appliqués mais pas commités) ; c'est aussi la base de appliquerReponse.
+   */
+  source?: 'head' | 'travail';
 }
 
 export type RaisonExclusion = 'secret' | 'binaire' | 'taille' | 'dossier' | 'sous-module';
@@ -25,8 +31,9 @@ export type FichierExtrait =
   | { chemin: string; etat: 'exclu'; raison: RaisonExclusion; detail?: string };
 
 export interface Extraction {
-  /** Commit lu (HEAD), null pour un dépôt sans commit. */
+  /** Commit lu (HEAD), null pour un dépôt sans commit ; base du dossier de travail si source = travail. */
   commit: string | null;
+  source: 'head' | 'travail';
   fichiers: FichierExtrait[];
   /** Texte prêt pour l'IA. */
   texte: string;
@@ -40,17 +47,53 @@ export const estExclu = (chemin: string, motifs: readonly string[] = MOTIFS_EXCL
 
 const decodeur = new TextDecoder('utf-8', { fatal: true });
 
-/** Contenu exact au commit courant, numéroté ; fichier absent du commit = « à créer ». */
+/** Texte (LF) d'un contenu brut, ou null s'il est binaire (octet nul ou UTF-8 invalide). */
+function lireTexte(brut: Buffer): string | null {
+  try {
+    if (brut.subarray(0, 8000).includes(0)) return null;
+    return decodeur.decode(brut).replace(/\r\n/g, '\n');
+  } catch {
+    return null;
+  }
+}
+
+function present(chemin: string, contenu: string, seuil: number): FichierExtrait {
+  const finLigneFinale = contenu === '' || contenu.endsWith('\n');
+  const lignes = contenu === '' ? 0 : contenu.split('\n').length - (contenu.endsWith('\n') ? 1 : 0);
+  return { chemin, etat: 'present', contenu, lignes, finLigneFinale, fichierEntierPermis: lignes <= seuil };
+}
+
+/** Fichier lu sur le disque du dossier de travail (source « travail »). */
+function lireSurDisque(racine: string, chemin: string, motifs: readonly string[], tailleMax: number, seuil: number): FichierExtrait {
+  const disque = path.join(racine, ...chemin.split('/'));
+  if (!fs.existsSync(disque)) return { chemin, etat: 'a-creer' };
+  const s = fs.lstatSync(disque);
+  if (s.isDirectory()) return { chemin, etat: 'exclu', raison: fs.existsSync(path.join(disque, '.git')) ? 'sous-module' : 'dossier' };
+  if (!s.isFile()) return { chemin, etat: 'exclu', raison: 'binaire' };
+  if (estExclu(chemin, motifs)) return { chemin, etat: 'exclu', raison: 'secret' };
+  if (s.size > tailleMax) {
+    return { chemin, etat: 'exclu', raison: 'taille', detail: `${Math.ceil(s.size / 1024)} Ko, maximum ${Math.floor(tailleMax / 1024)} Ko` };
+  }
+  const texte = lireTexte(fs.readFileSync(disque));
+  return texte === null ? { chemin, etat: 'exclu', raison: 'binaire' } : present(chemin, texte, seuil);
+}
+
+/** Contenu exact au commit courant (ou sur le disque), numéroté ; fichier absent = « à créer ». */
 export async function extraire(o: OptionsExtraction): Promise<Extraction> {
   const racine = await racineDepot(o.dossier);
   verifierPlan(racine, o.fichiers);
   const seuil = o.seuilFichierEntier ?? SEUIL_FICHIER_ENTIER_DEFAUT;
   const tailleMax = o.tailleMaxOctets ?? TAILLE_MAX_DEFAUT;
   const motifs = o.motifsExclus ?? MOTIFS_EXCLUS_DEFAUT;
+  const source = o.source ?? 'head';
   const commit = await commitCourant(racine);
   const fichiers: FichierExtrait[] = [];
 
   for (const chemin of [...new Set(o.fichiers)]) {
+    if (source === 'travail') {
+      fichiers.push(lireSurDisque(racine, chemin, motifs, tailleMax, seuil));
+      continue;
+    }
     const entree = commit ? await entreeHead(racine, chemin) : null;
     if (!entree) {
       fichiers.push({ chemin, etat: 'a-creer' });
@@ -73,21 +116,10 @@ export async function extraire(o: OptionsExtraction): Promise<Extraction> {
       fichiers.push({ chemin, etat: 'exclu', raison: 'taille', detail: `${Math.ceil(taille / 1024)} Ko, maximum ${Math.floor(tailleMax / 1024)} Ko` });
       continue;
     }
-    const brut = await gitOk(racine, ['cat-file', 'blob', entree.sha]);
-    let texte: string;
-    try {
-      if (brut.subarray(0, 8000).includes(0)) throw new Error('nul');
-      texte = decodeur.decode(brut);
-    } catch {
-      fichiers.push({ chemin, etat: 'exclu', raison: 'binaire' });
-      continue;
-    }
-    const contenu = texte.replace(/\r\n/g, '\n');
-    const finLigneFinale = contenu === '' || contenu.endsWith('\n');
-    const lignes = contenu === '' ? 0 : contenu.split('\n').length - (contenu.endsWith('\n') ? 1 : 0);
-    fichiers.push({ chemin, etat: 'present', contenu, lignes, finLigneFinale, fichierEntierPermis: lignes <= seuil });
+    const texte = lireTexte(await gitOk(racine, ['cat-file', 'blob', entree.sha]));
+    fichiers.push(texte === null ? { chemin, etat: 'exclu', raison: 'binaire' } : present(chemin, texte, seuil));
   }
-  return { commit, fichiers, texte: texteExtraction(commit, fichiers, seuil) };
+  return { commit, source, fichiers, texte: texteExtraction(commit, fichiers, seuil, source) };
 }
 
 const RAISONS: Record<RaisonExclusion, string> = {
@@ -98,13 +130,13 @@ const RAISONS: Record<RaisonExclusion, string> = {
   'sous-module': 'sous-module',
 };
 
-export function texteExtraction(commit: string | null, fichiers: FichierExtrait[], seuil: number): string {
-  const parties = [
-    `Extraction du commit ${commit ? commit.slice(0, 7) : '(aucun commit)'}. Chaque ligne commence par son numéro et « | », à ne pas recopier.`,
-  ];
+export function texteExtraction(commit: string | null, fichiers: FichierExtrait[], seuil: number, source: 'head' | 'travail' = 'head'): string {
+  const court = commit ? commit.slice(0, 7) : '(aucun commit)';
+  const quoi = source === 'travail' ? `du dossier de travail (base ${court}, changements du lot compris)` : `du commit ${court}`;
+  const parties = [`Extraction ${quoi}. Chaque ligne commence par son numéro et « | », à ne pas recopier.`];
   for (const f of fichiers) {
     if (f.etat === 'a-creer') {
-      parties.push(`### ${f.chemin} : à créer (absent du commit)`);
+      parties.push(`### ${f.chemin} : à créer (${source === 'travail' ? 'absent' : 'absent du commit'})`);
     } else if (f.etat === 'exclu') {
       parties.push(`### ${f.chemin} : exclu (${RAISONS[f.raison]}${f.detail ? `, ${f.detail}` : ''}), contenu non transmis`);
     } else {

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Journal } from '../journal.js';
-import { FileTaches, type Tache } from './file.js';
+import { FileTaches, INTERROMPUE, type Passage, type Tache } from './file.js';
 import { problemesMachine, type DefinitionMachine, type EtapeAction, type EtapeAttente, type EtapeFin } from './machine.js';
 
 export interface ContexteEtape {
@@ -10,6 +10,12 @@ export interface ContexteEtape {
   definition: EtapeAction;
   /** Dossier propre à ce passage (une relance après redémarrage a le sien). */
   dossierPreuves: string;
+  /** Identifiant du passage en cours. */
+  passage: number;
+  /** Dernier passage terminé de la tâche (hors passages interrompus) : étape d'où l'on vient, décision de David. */
+  precedent: Passage | undefined;
+  /** true : cette étape a été interrompue par un arrêt de Nestor et reprend depuis son début. */
+  reprise: boolean;
 }
 
 export interface ResultatEtape {
@@ -17,6 +23,8 @@ export interface ResultatEtape {
   issue: string;
   /** Gardée dans la tâche (JSON) : disponible pour les étapes suivantes. */
   sortie?: unknown;
+  /** Nouveau contexte de la tâche (JSON), écrit avec la fermeture du passage ; absent : inchangé. */
+  contexte?: unknown;
 }
 
 /**
@@ -85,9 +93,10 @@ export class Moteur {
 
   /**
    * Décision de David sur une tâche en attente (appelée par l'interface en L1-07).
-   * La tâche repart en file sur l'étape suivante ; la décision est gardée dans ses sorties.
+   * La tâche repart en file sur l'étape suivante ; la décision est gardée dans ses sorties
+   * (details : réponse détaillée, ex. checklist ligne par ligne).
    */
-  decider(tacheId: number, oui: boolean, commentaire = ''): Tache {
+  decider(tacheId: number, oui: boolean, commentaire = '', details?: unknown): Tache {
     this.file.transaction(() => {
       const t = this.file.lire(tacheId);
       if (!t) throw new ErreurMoteur('tache', `Tâche inconnue : ${tacheId}`);
@@ -96,7 +105,8 @@ export class Moteur {
       const passage = this.file.passageOuvert(tacheId);
       if (!def || def.type !== 'attente' || !passage) throw new ErreurMoteur('tache', `Tâche ${tacheId} : attente incohérente (${t.machine}.${t.etape})`);
       const issue = oui ? 'oui' : 'non';
-      this.file.fermerPassage(passage.id, issue, { decision: issue, commentaire, le: new Date().toISOString() }, { etape: (def as EtapeAttente).suite[issue] });
+      const sortie = { decision: issue, commentaire, ...(details === undefined ? {} : { details }), le: new Date().toISOString() };
+      this.file.fermerPassage(passage.id, issue, sortie, { etape: (def as EtapeAttente).suite[issue] });
     });
     this.journal('INFO', `Moteur : tâche ${tacheId}, décision « ${oui ? 'oui' : 'non'} »${commentaire ? ` (${commentaire})` : ''}`);
     this.reveiller();
@@ -168,6 +178,9 @@ export class Moteur {
       return true;
     }
 
+    const anciens = this.file.passages(t.id);
+    const precedent = anciens.filter((p) => p.fin !== null && p.issue !== INTERROMPUE).at(-1);
+    const reprise = anciens.at(-1)?.issue === INTERROMPUE && anciens.at(-1)?.etape === t.etape;
     // Enregistré avant l'action : après un arrêt, on sait quelle étape était en cours.
     const passage = this.file.ouvrirPassage(t.id, t.etape, def.type, 'en-cours');
     const dossierPreuves = path.join(this.dossierPreuves, `tache-${t.id}`, `${passage}-${t.etape}`);
@@ -176,17 +189,17 @@ export class Moteur {
 
     let r: ResultatEtape;
     try {
-      r = await this.gestionnaires[def.type]({ tache: t, etape: t.etape, definition: def as EtapeAction, dossierPreuves });
+      r = await this.gestionnaires[def.type]({ tache: t, etape: t.etape, definition: def as EtapeAction, dossierPreuves, passage, precedent, reprise });
     } catch (err) {
       r = { issue: 'erreur', sortie: { message: (err as Error).message ?? String(err) } };
     }
     const suivante = Object.hasOwn((def as EtapeAction).suite, r.issue) ? (def as EtapeAction).suite[r.issue] : undefined;
     // Enregistré après l'action, avec l'étape suivante, dans la même transaction.
     if (suivante) {
-      this.file.fermerPassage(passage, r.issue, r.sortie, { etape: suivante });
+      this.file.fermerPassage(passage, r.issue, r.sortie, { etape: suivante }, r.contexte);
     } else {
       const erreur = `Étape « ${t.etape} » : issue « ${r.issue} » sans suite${r.issue === 'erreur' ? ` (${JSON.stringify(r.sortie)})` : ''}`;
-      this.file.fermerPassage(passage, r.issue, r.sortie, { fin: 'echec', erreur });
+      this.file.fermerPassage(passage, r.issue, r.sortie, { fin: 'echec', erreur }, r.contexte);
     }
     this.journal('INFO', `Moteur : tâche ${t.id}, étape « ${t.etape} » finie (${r.issue})${suivante ? ` → « ${suivante} »` : ' → tâche en échec'}`);
     return true;

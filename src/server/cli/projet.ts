@@ -5,6 +5,7 @@
  *   projet.js lot ouvrir|commit|pousser|mr|etat|annuler <projet> <lot>
  *   projet.js lot commande <projet> <lot> <installation|build|tests|tests-cibles|lancement> [fichiers…]
  *   projet.js lot essai-fichier <projet> <lot> <chemin>    rend un FICHIER (comme l'IA) : ligne ajoutée, ou fichier neuf
+ *   projet.js lot lancer|voir|decider|suivre <projet> <lot> …  machine de lot (L1-06), voir cli/lots.ts
  * Aucun jeton ni identifiant n'est écrit : toute sortie passe par masquerSecrets.
  */
 import fs from 'node:fs';
@@ -44,8 +45,14 @@ import {
   type Profil,
 } from '../projets/profils.js';
 import { masquerSecrets } from '../projets/secrets.js';
+import { OutilLots } from './lots.js';
 
-const log = (ligne: string) => console.log(masquerSecrets(ligne));
+let fichierJournal: string | undefined;
+const log = (ligne: string) => {
+  const propre = masquerSecrets(ligne);
+  console.log(propre);
+  if (fichierJournal) fs.appendFileSync(fichierJournal, propre + '\n', 'utf8');
+};
 const donnees = dossierDonnees();
 
 function projetSuivi(id: string): ProjetSuivi {
@@ -165,7 +172,51 @@ async function essaiFichier(c: ContexteLot, chemin: string): Promise<boolean> {
   return true;
 }
 
-async function actionLot(action: string, c: ContexteLot, suivi: ProjetSuivi, reste: string[]): Promise<boolean> {
+interface OptionsMachine {
+  demande?: string;
+  'demande-fichier'?: string;
+  origine?: string;
+  commentaire?: string;
+  checklist?: string[];
+  nettoyer?: boolean;
+}
+
+/** Actions de la machine de lot (L1-06). */
+async function actionMachine(action: string, c: ContexteLot, reste: string[], opt: OptionsMachine): Promise<boolean> {
+  const trace = (ligne: string) => {
+    if (fichierJournal) fs.appendFileSync(fichierJournal, masquerSecrets(ligne) + '\n', 'utf8');
+  };
+  const outil = new OutilLots({ donnees, projet: c.projet, lot: c.lot, depot: c.depot, log, trace });
+  try {
+    switch (action) {
+      case 'lancer': {
+        const demande = opt.demande ?? (opt['demande-fichier'] ? fs.readFileSync(opt['demande-fichier'], 'utf8') : undefined);
+        if (!demande?.trim()) throw new Error('--demande <texte> ou --demande-fichier <fichier> attendu');
+        log(`Demande de David :\n${demande.trim().replace(/^/gm, '  > ')}`);
+        await outil.lancer(demande.trim(), opt.origine, creerForge(projetSuivi(c.projet).forge), opt.nettoyer);
+        return true;
+      }
+      case 'voir':
+        outil.voir();
+        return true;
+      case 'decider': {
+        const choix = reste[0];
+        if (choix !== 'oui' && choix !== 'non') throw new Error('usage : lot decider <projet> <lot> oui|non [--commentaire <t>] [--checklist n=ok|n=ko:<t> …]');
+        outil.decider(choix === 'oui', opt.commentaire ?? '', opt.checklist ?? []);
+        return true;
+      }
+      case 'suivre':
+        return await outil.suivre();
+      default:
+        throw new Error(`Action de lot inconnue : ${action}`);
+    }
+  } finally {
+    outil.fermer();
+  }
+}
+
+async function actionLot(action: string, c: ContexteLot, suivi: ProjetSuivi, reste: string[], opt: OptionsMachine): Promise<boolean> {
+  if (['lancer', 'voir', 'decider', 'suivre'].includes(action)) return actionMachine(action, c, reste, opt);
   const forge = creerForge(suivi.forge);
   switch (action) {
     case 'ouvrir': {
@@ -237,8 +288,22 @@ async function actionLot(action: string, c: ContexteLot, suivi: ProjetSuivi, res
 async function principal(): Promise<boolean> {
   const { values: opt, positionals } = parseArgs({
     allowPositionals: true,
-    options: { dossier: { type: 'string' }, depot: { type: 'string', default: 'DavidLiger/bac-a-sable' } },
+    options: {
+      dossier: { type: 'string' },
+      depot: { type: 'string', default: 'DavidLiger/bac-a-sable' },
+      demande: { type: 'string' },
+      'demande-fichier': { type: 'string' },
+      origine: { type: 'string' },
+      commentaire: { type: 'string' },
+      checklist: { type: 'string', multiple: true },
+      journal: { type: 'string' },
+      nettoyer: { type: 'boolean', default: false },
+    },
   });
+  if (opt.journal) {
+    fichierJournal = path.resolve(opt.journal);
+    fs.mkdirSync(path.dirname(fichierJournal), { recursive: true });
+  }
   const [commande, ...args] = positionals;
   switch (commande) {
     case 'bac-a-sable':
@@ -256,7 +321,7 @@ async function principal(): Promise<boolean> {
       const [action, idProjet, idLot, ...reste] = args;
       if (!action || !idProjet || !idLot) throw new Error('usage : lot <action> <projet> <lot>');
       const suivi = projetSuivi(idProjet);
-      return actionLot(action, { depot: suivi.dossier, donnees, projet: idProjet, lot: idLot }, suivi, reste);
+      return actionLot(action, { depot: suivi.dossier, donnees, projet: idProjet, lot: idLot }, suivi, reste, opt);
     }
     default:
       throw new Error('usage : bac-a-sable | reconnaitre <projet> | lot <action> <projet> <lot> …');
@@ -268,7 +333,9 @@ principal().then(
     if (!ok) process.exitCode = 1;
   },
   (e: Error) => {
-    console.error(masquerSecrets(`ERREUR ${e.name} : ${e.message}`));
+    const ligne = masquerSecrets(`ERREUR ${e.name} : ${e.message}`);
+    console.error(ligne);
+    if (fichierJournal) fs.appendFileSync(fichierJournal, ligne + '\n', 'utf8');
     process.exitCode = 1;
   },
 );

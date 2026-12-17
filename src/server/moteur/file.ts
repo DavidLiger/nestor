@@ -18,6 +18,8 @@ export interface Tache {
   entree: unknown;
   /** Sortie de chaque étape terminée (dernière exécution). */
   sorties: Record<string, unknown>;
+  /** Données de travail de la machine, remplacées par une étape avec la fermeture de son passage. */
+  contexte: unknown;
   erreur: string | null;
   creeLe: number;
   majLe: number;
@@ -38,14 +40,14 @@ export interface Passage {
 
 export const INTERROMPUE = 'interrompue';
 
-type LigneTache = Omit<Tache, 'entree' | 'sorties'> & { entree: string; sorties: string };
+type LigneTache = Omit<Tache, 'entree' | 'sorties' | 'contexte'> & { entree: string; sorties: string; contexte: string };
 type LignePassage = Omit<Passage, 'sortie'> & { sortie: string | null };
 
 const versTache = (l: LigneTache | undefined): Tache | undefined =>
-  l && { ...l, entree: JSON.parse(l.entree), sorties: JSON.parse(l.sorties) };
+  l && { ...l, entree: JSON.parse(l.entree), sorties: JSON.parse(l.sorties), contexte: JSON.parse(l.contexte) };
 const versPassage = (l: LignePassage): Passage => ({ ...l, sortie: l.sortie === null ? null : JSON.parse(l.sortie) });
 
-const COLONNES_TACHE = `id, machine, etape, etat, issue, entree, sorties, erreur, cree_le AS creeLe, maj_le AS majLe`;
+const COLONNES_TACHE = `id, machine, etape, etat, issue, entree, sorties, contexte, erreur, cree_le AS creeLe, maj_le AS majLe`;
 const COLONNES_PASSAGE = `id, tache_id AS tacheId, etape, type, debut, fin, issue, sortie`;
 
 /**
@@ -89,6 +91,9 @@ export class FileTaches {
       );
       CREATE INDEX IF NOT EXISTS passages_tache ON passages (tache_id, id);
     `);
+    // Base créée avant L1-06 : colonne ajoutée sans perdre la file.
+    const colonnes = this.db.prepare('PRAGMA table_info(taches)').all() as { name: string }[];
+    if (!colonnes.some((c) => c.name === 'contexte')) this.db.exec(`ALTER TABLE taches ADD COLUMN contexte TEXT NOT NULL DEFAULT '{}'`);
   }
 
   /** Transaction (réentrante) : tout ou rien. */
@@ -159,10 +164,16 @@ export class FileTaches {
   }
 
   /**
-   * Après l'action : passage fermé (issue, sortie), sortie gardée dans la tâche, puis tâche
-   * en file sur l'étape suivante, ou finie. Une seule transaction.
+   * Après l'action : passage fermé (issue, sortie), sortie gardée dans la tâche, contexte remplacé
+   * (s'il est donné), puis tâche en file sur l'étape suivante, ou finie. Une seule transaction.
    */
-  fermerPassage(passageId: number, issue: string, sortie: unknown, suite: { etape: string } | { fin: 'reussite' | 'echec'; erreur?: string }): void {
+  fermerPassage(
+    passageId: number,
+    issue: string,
+    sortie: unknown,
+    suite: { etape: string } | { fin: 'reussite' | 'echec'; erreur?: string },
+    contexte?: unknown,
+  ): void {
     this.transaction(() => {
       const p = this.db.prepare(`SELECT ${COLONNES_PASSAGE} FROM passages WHERE id = ?`).get(passageId) as LignePassage | undefined;
       if (!p || p.fin !== null) throw new Error(`Passage ${passageId} : absent ou déjà fermé`);
@@ -171,6 +182,7 @@ export class FileTaches {
       this.db.prepare('UPDATE passages SET fin = ?, issue = ?, sortie = ? WHERE id = ?').run(maintenant, issue, json, passageId);
       const t = this.lire(p.tacheId)!;
       const sorties = { ...t.sorties, [p.etape]: sortie ?? null };
+      if (contexte !== undefined) this.db.prepare('UPDATE taches SET contexte = ? WHERE id = ?').run(JSON.stringify(contexte), p.tacheId);
       if ('etape' in suite) {
         this.db
           .prepare(`UPDATE taches SET etat = 'en-file', etape = ?, sorties = ?, maj_le = ? WHERE id = ?`)

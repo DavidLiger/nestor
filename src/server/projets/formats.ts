@@ -3,7 +3,8 @@
  *   .nestor/projet.yaml      nom, capacités, profils de stack, fournisseur IA par type de tâche
  *   .nestor/modules.yaml     modules (id, titre, dépendances) et leurs lots (id, titre, type, état)
  *   .nestor/CONSTITUTION.md  présence obligatoire, contenu libre
- *   .nestor/lots/<id>.md     en-tête YAML (entre deux lignes « --- ») puis les rubriques du lot
+ *   .nestor/lots/<id>.md     en-tête YAML (entre deux lignes « --- ») puis les rubriques du lot (plan),
+ *                            suivies, une fois le lot fait, des rubriques de sa fiche (L1-06)
  *   .nestor/preuves/<lot>/   versionné, sauf les sorties complètes *.sortie.log
  *   .nestor/cache/           ignoré par Git
  */
@@ -28,6 +29,12 @@ export const TYPES_LOT = ['nouveau', 'reprise', 'correctif', 'conception'] as co
 /** à venir, en cours, à tester, en revue, bloqué, validé, livré. */
 export const ETATS_LOT = ['a-venir', 'en-cours', 'a-tester', 'en-revue', 'bloque', 'valide', 'livre'] as const;
 export const RUBRIQUES_LOT = ['Spécification', 'Plan', 'Tâches', 'Checklist fonctionnelle'] as const;
+/** Rubriques de la fiche, écrites par Nestor après le code (L1-06) : toutes, dans l'ordre, ou aucune. */
+export const RUBRIQUES_FICHE = ['Objectif', 'Ce qui a été fait', 'Décisions', 'Limites connues', 'Comment vérifier', 'Preuves', 'Liens', 'Coût'] as const;
+export type RubriqueLot = (typeof RUBRIQUES_LOT)[number];
+export type RubriqueFiche = (typeof RUBRIQUES_FICHE)[number];
+/** Types de lot pour lesquels l'origine (lot repris ou corrigé) a un sens ; obligatoire pour une reprise. */
+export const TYPES_AVEC_ORIGINE = ['reprise', 'correctif'] as const;
 
 export const schemaProjet = z
   .object({
@@ -105,6 +112,8 @@ export const schemaEnteteLot = z
     module: id,
     type: z.enum(TYPES_LOT),
     etat: z.enum(ETATS_LOT),
+    /** Lot d'origine (reprise : obligatoire, contrôlé au lancement ; correctif : facultatif). */
+    origine: id.optional(),
     /** Fichiers prévus (relatifs à la racine du projet, séparés par « / »). */
     fichiers: z.array(cheminRelatif).default([]),
     /** Tests prévus. */
@@ -119,8 +128,8 @@ export type LotModule = z.infer<typeof schemaLotModule>;
 
 export interface FicheLot {
   entete: EnteteLot;
-  /** Texte de chaque rubrique (sans son titre). */
-  rubriques: Record<(typeof RUBRIQUES_LOT)[number], string>;
+  /** Texte de chaque rubrique (sans son titre) ; celles de la fiche seulement si elle est écrite. */
+  rubriques: Record<RubriqueLot, string> & Partial<Record<RubriqueFiche, string>>;
 }
 
 /** Fichier .nestor/ invalide : liste des problèmes, chacun préfixé du fichier. */
@@ -152,7 +161,10 @@ function lireYaml(texteYaml: string, fichier: string): unknown {
 export const lireProjet = (texteYaml: string, fichier = 'projet.yaml'): Projet => valider(schemaProjet, lireYaml(texteYaml, fichier), fichier);
 export const lireModules = (texteYaml: string, fichier = 'modules.yaml'): Modules => valider(schemaModules, lireYaml(texteYaml, fichier), fichier);
 
-/** Fiche de lot : en-tête YAML entre deux lignes « --- », puis les rubriques « ## … » dans l'ordre, sans autre. */
+/**
+ * Fiche de lot : en-tête YAML entre deux lignes « --- », puis les rubriques « ## … » dans l'ordre, sans autre :
+ * celles du plan, suivies (ou non) de toutes celles de la fiche.
+ */
 export function lireFicheLot(contenu: string, fichier = 'lot.md'): FicheLot {
   const lignes = contenu.replace(/\r\n/g, '\n').split('\n');
   if (lignes[0] !== '---') throw new ErreurFormatNestor([`${fichier} : l'en-tête doit commencer par une ligne « --- »`]);
@@ -170,17 +182,52 @@ export function lireFicheLot(contenu: string, fichier = 'lot.md'): FicheLot {
       break;
     }
   }
-  const trouves = titres.map((t) => t.titre);
-  if (trouves.join('|') !== RUBRIQUES_LOT.join('|')) {
-    problemes.push(`${fichier} : rubriques attendues, dans l'ordre : ${RUBRIQUES_LOT.join(', ')} (trouvées : ${trouves.join(', ') || 'aucune'})`);
+  const trouves = titres.map((t) => t.titre).join('|');
+  if (trouves !== RUBRIQUES_LOT.join('|') && trouves !== [...RUBRIQUES_LOT, ...RUBRIQUES_FICHE].join('|')) {
+    problemes.push(
+      `${fichier} : rubriques attendues, dans l'ordre : ${RUBRIQUES_LOT.join(', ')}, puis éventuellement ${RUBRIQUES_FICHE.join(', ')} ` +
+        `(trouvées : ${trouves.replace(/\|/g, ', ') || 'aucune'})`,
+    );
   }
   if (problemes.length) throw new ErreurFormatNestor(problemes);
   const rubriques = {} as FicheLot['rubriques'];
   titres.forEach((t, k) => {
     const jusqua = k + 1 < titres.length ? titres[k + 1].ligne : lignes.length;
-    rubriques[t.titre as (typeof RUBRIQUES_LOT)[number]] = lignes.slice(t.ligne + 1, jusqua).join('\n').trim();
+    rubriques[t.titre as RubriqueLot] = lignes.slice(t.ligne + 1, jusqua).join('\n').trim();
   });
   return { entete, rubriques };
+}
+
+/** Texte d'une fiche de lot (LF), relisible par lireFicheLot. */
+export function ecrireFicheLot(f: FicheLot): string {
+  const e = f.entete;
+  const entete = { id: e.id, module: e.module, type: e.type, etat: e.etat, ...(e.origine ? { origine: e.origine } : {}), fichiers: e.fichiers, tests: e.tests };
+  const parties = ['---', YAML.stringify(entete, { lineWidth: 0 }).trimEnd(), '---', ''];
+  const avecFiche = RUBRIQUES_FICHE.every((r) => f.rubriques[r] !== undefined);
+  for (const r of [...RUBRIQUES_LOT, ...(avecFiche ? RUBRIQUES_FICHE : [])]) {
+    parties.push(`## ${r}`, '', (f.rubriques[r] ?? '').trim(), '');
+  }
+  const texte = parties.join('\n');
+  lireFicheLot(texte); // contrôle : jamais de fiche illisible écrite par Nestor
+  return texte;
+}
+
+/** modules.yaml avec l'état du lot changé ; le reste du texte (forme, commentaires) est gardé. */
+export function changerEtatModules(texteYaml: string, idLot: string, etat: (typeof ETATS_LOT)[number], fichier = 'modules.yaml'): string {
+  const avant = lireModules(texteYaml, fichier);
+  const doc = YAML.parseDocument(texteYaml.replace(/\r\n/g, '\n'));
+  let trouve = false;
+  avant.modules.forEach((m, i) =>
+    m.lots.forEach((l, j) => {
+      if (l.id !== idLot) return;
+      (doc.getIn(['modules', i, 'lots', j]) as YAML.YAMLMap).set('etat', etat);
+      trouve = true;
+    }),
+  );
+  if (!trouve) throw new ErreurFormatNestor([`${fichier} : lot ${idLot} absent`]);
+  const texte = doc.toString({ lineWidth: 0 });
+  if (trouverLot(lireModules(texte, fichier), idLot)?.etat !== etat) throw new ErreurFormatNestor([`${fichier} : état du lot ${idLot} non changé`]);
+  return texte;
 }
 
 export interface DossierNestor {
@@ -247,6 +294,7 @@ export function verifierNestor(racineProjet: string): RapportNestor {
             if (l[cle] !== e[cle]) problemes.push(`${rel} : ${cle} « ${e[cle]} », modules.yaml dit « ${l[cle]} »`);
           }
         }
+        if (e.origine && (e.origine === e.id || !trouverLot(modules, e.origine))) problemes.push(`${rel} : origine ${e.origine} inconnue de modules.yaml`);
       }
       lots.push(fiche);
     }

@@ -11,7 +11,7 @@ import { ID } from './formats.js';
 import type { DemandeFusion, Forge } from './forge.js';
 import { masquerSecrets } from './secrets.js';
 
-export type CodeErreurLot = 'lot' | 'worktree' | 'rien' | 'attribution' | 'git' | 'fusionnee';
+export type CodeErreurLot = 'lot' | 'worktree' | 'rien' | 'attribution' | 'git' | 'fusionnee' | 'derive';
 
 export class ErreurLot extends Error {
   constructor(
@@ -148,7 +148,7 @@ export interface CommitLot {
 }
 
 /** Fichiers changés du dossier de travail (git status, chemins tels que Git les donne). */
-async function fichiersChanges(dossier: string): Promise<string[]> {
+export async function fichiersChanges(dossier: string): Promise<string[]> {
   const r = await git(dossier, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
   if (r.code !== 0) throw new ErreurLot('git', `git status : ${r.erreur}`);
   const parties = r.sortie.toString('utf8').split('\0');
@@ -162,18 +162,29 @@ async function fichiersChanges(dossier: string): Promise<string[]> {
   return fichiers.sort();
 }
 
+export interface OptionsCommit {
+  /**
+   * Fichiers que le commit peut prendre (machine de lot : fichiers du plan touchés par les patchs, preuves).
+   * Un autre fichier changé dans le dossier de travail : dérive, rien n'est commité. Absent : tout (git add -A).
+   */
+  permis?: (chemin: string) => boolean;
+}
+
 /**
- * Commit de tout le dossier de travail du lot (git add -A), message fabriqué par messageCommit.
+ * Commit du dossier de travail du lot, message fabriqué par messageCommit.
  * Le message est contrôlé avant, puis le commit réel après (un hook peut ajouter des lignes) :
  * attribution trouvée → commit défait (reset --soft) et erreur.
  */
-export async function commiterLot(dossier: string, faireMessage: (fichiers: string[]) => string): Promise<CommitLot> {
+export async function commiterLot(dossier: string, faireMessage: (fichiers: string[]) => string, o: OptionsCommit = {}): Promise<CommitLot> {
   const fichiers = await fichiersChanges(dossier);
   if (!fichiers.length) throw new ErreurLot('rien', 'Rien à commiter');
+  const hors = o.permis ? fichiers.filter((f) => !o.permis!(f)) : [];
+  if (hors.length) throw new ErreurLot('derive', `Dérive : fichiers changés hors du lot, rien n'est commité : ${hors.join(', ')}`);
   const message = faireMessage(fichiers);
   const avant = lignesAttribution(message);
   if (avant.length) throw new ErreurLot('attribution', `Message refusé, lignes d'attribution : ${avant.join(' | ')}`);
-  await gitLot(dossier, ['add', '-A']);
+  if (o.permis) await gitLot(dossier, ['add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'], fichiers.join('\0'));
+  else await gitLot(dossier, ['add', '-A']);
   await gitLot(dossier, ['commit', '-q', '-F', '-'], message);
   const commit = await gitLot(dossier, ['rev-parse', 'HEAD']);
   const reel = await gitLot(dossier, ['log', '-1', '--format=%B', commit]);

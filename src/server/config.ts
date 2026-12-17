@@ -17,6 +17,22 @@ const schemaPatchs = z.object({
   tailleMaxExtractionKo: z.number().int().min(1).max(10240).default(256),
 });
 
+/** Réglages de la machine de lot (L1-06). */
+const schemaLots = z.object({
+  /** Appels de correction après un échec de porte (P0, P1) ; échec suivant : lot bloqué. */
+  correctionsPortes: z.number().int().min(0).max(20).default(3),
+  /** Réponses BESOIN acceptées par lot ; au-delà : lot bloqué. */
+  besoinsMax: z.number().int().min(0).max(20).default(3),
+  /** Réponses refusées (format, refus de Git, plan ou fiche illisible) de suite pour un même appel ; au-delà : lot bloqué. */
+  correctionsFormat: z.number().int().min(0).max(20).default(3),
+  /** Lot « petit » (tout le code en un appel) : fichiers du plan de ce nombre de lignes au plus, en tout. */
+  lignesLotPetit: z.number().int().min(0).max(100000).default(400),
+  /** Lot petit : nombre de tâches au plus. */
+  tachesLotPetit: z.number().int().min(1).max(100).default(4),
+});
+
+export type ReglagesLots = z.infer<typeof schemaLots>;
+
 /** Projet suivi par Nestor (clé projets de config.yaml). */
 const schemaProjetSuivi = z
   .object({
@@ -41,6 +57,7 @@ export const schemaConfig = z.object({
     })
     .prefault({}),
   patchs: schemaPatchs.prefault({}),
+  lots: schemaLots.prefault({}),
   projets: z
     .array(schemaProjetSuivi)
     .default([])

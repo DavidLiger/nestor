@@ -36,6 +36,10 @@ export interface OptionsApplication {
   horsPlanAutorises?: readonly string[];
   /** Fin de ligne d'un fichier neuf, par extension (« .cmd » → crlf), venue du profil de stack ; LF sinon. */
   finsDeLigneNeufs?: Readonly<Record<string, FinsDeLigne>>;
+  /** Extraction jointe aux textes de correction : head (défaut) ou travail (lot en cours). */
+  sourceExtraction?: 'head' | 'travail';
+  /** Fichiers lus en plus du plan dans l'extraction de correction (BESOIN), sans permission d'écrire. */
+  lecture?: readonly string[];
 }
 
 /** Fin de ligne d'un fichier neuf d'après son extension (LF par défaut). */
@@ -172,7 +176,14 @@ export async function appliquerReponse(o: OptionsApplication): Promise<ResultatA
   const fichierPatch = path.join(o.dossierPreuves, `${o.nom}.patch`);
 
   const extractionAJour = () =>
-    extraire({ dossier: racine, fichiers: o.plan, seuilFichierEntier: seuil, tailleMaxOctets: o.tailleMaxOctets, motifsExclus: o.motifsExclus });
+    extraire({
+      dossier: racine,
+      fichiers: [...new Set([...o.plan, ...(o.horsPlanAutorises ?? []), ...(o.lecture ?? [])])],
+      seuilFichierEntier: seuil,
+      tailleMaxOctets: o.tailleMaxOctets,
+      motifsExclus: o.motifsExclus,
+      source: o.sourceExtraction,
+    });
   const refusFormat = async (message: string): Promise<ResultatApplication> => {
     const extraction = await extractionAJour();
     return { statut: 'format', message, correction: texteCorrection('réponse hors format', `Erreur : ${message}`, extraction), extraction };

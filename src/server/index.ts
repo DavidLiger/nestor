@@ -5,7 +5,7 @@ import { creerApp } from './app.js';
 import { dossierDonnees, dossierWeb, racineDepot } from './chemins.js';
 import { lireConfig } from './config.js';
 import { creerJournal } from './journal.js';
-import { creerMoteurNestor } from './moteur/demo.js';
+import { creerMoteurNestor } from './moteur/nestor.js';
 
 const HOTE = '127.0.0.1'; // jamais 0.0.0.0 : l'accès distant passe par tailscale serve
 
@@ -24,7 +24,7 @@ try {
 if (!config.motDePasse) journal('ALERTE', 'Aucun mot de passe défini : lancer definir-mot-de-passe.cmd');
 
 const { app, fermer } = creerApp({ donnees, dossierWeb, version, journal });
-const moteur = creerMoteurNestor(donnees, journal);
+const moteur = creerMoteurNestor(donnees, { config, journal });
 const fichierPid = path.join(donnees, 'etat', 'nestor.pid');
 
 const serveur = serve({ fetch: app.fetch, hostname: HOTE, port: config.port }, (info) => {
