@@ -1,0 +1,274 @@
+/**
+ * Projets suivis et travail Git des lots (L1-05), en ligne de commande, en attendant la machine de lot (L1-06) :
+ *   projet.js bac-a-sable [--dossier <d>] [--depot <propriétaire/nom>]
+ *   projet.js reconnaitre <projet>
+ *   projet.js lot ouvrir|commit|pousser|mr|etat|annuler <projet> <lot>
+ *   projet.js lot commande <projet> <lot> <installation|build|tests|tests-cibles|lancement> [fichiers…]
+ *   projet.js lot essai-fichier <projet> <lot> <chemin>    rend un FICHIER (comme l'IA) : ligne ajoutée, ou fichier neuf
+ * Aucun jeton ni identifiant n'est écrit : toute sortie passe par masquerSecrets.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { dossierDonnees } from '../chemins.js';
+import { lireConfig, type ProjetSuivi } from '../config.js';
+import { Executeur } from '../moteur/commandes.js';
+import { appliquerReponse } from '../patchs/application.js';
+import { extraire } from '../patchs/extraction.js';
+import { MARQUEUR } from '../patchs/format.js';
+import { racineDepot } from '../patchs/git.js';
+import { creerBacASable } from '../projets/bac-a-sable.js';
+import { controlerIgnores, ErreurFormatNestor, trouverLot, verifierNestor, type DossierNestor } from '../projets/formats.js';
+import { creerForge } from '../projets/forge.js';
+import {
+  annulerLot,
+  branchePrincipale,
+  brancheLot,
+  commiterLot,
+  dossierDuLot,
+  etatLot,
+  lignesAttribution,
+  messageCommit,
+  ouvrirLot,
+  pousserLot,
+  type ContexteLot,
+} from '../projets/git-lot.js';
+import {
+  chargerProfil,
+  COMMANDES_PROFIL,
+  declarationsProfil,
+  finsDeLigneNeufs,
+  manquantsDetection,
+  motifsExclus,
+  type CommandeProfil,
+  type Profil,
+} from '../projets/profils.js';
+import { masquerSecrets } from '../projets/secrets.js';
+
+const log = (ligne: string) => console.log(masquerSecrets(ligne));
+const donnees = dossierDonnees();
+
+function projetSuivi(id: string): ProjetSuivi {
+  const p = lireConfig(donnees).projets.find((x) => x.id === id);
+  if (!p) throw new Error(`Projet ${id} absent de config.yaml (clé projets)`);
+  return p;
+}
+
+function nestorValide(dossier: string): DossierNestor {
+  const r = verifierNestor(dossier);
+  if (!r.ok) throw new ErreurFormatNestor(r.problemes);
+  return r.nestor;
+}
+
+function profils(n: DossierNestor): Profil[] {
+  return n.projet.profils.map((id) => chargerProfil(id));
+}
+
+function finsSurDisque(fichier: string): string {
+  const t = fs.readFileSync(fichier, 'latin1');
+  const crlf = t.split('\r\n').length - 1;
+  const lf = t.split('\n').length - 1 - crlf;
+  const nature = crlf && !lf ? 'CRLF' : lf && !crlf ? 'LF' : crlf || lf ? 'mélangées' : 'aucune';
+  return `${nature} (${crlf} CRLF, ${lf} LF seuls)`;
+}
+
+async function reconnaitre(id: string): Promise<boolean> {
+  const p = projetSuivi(id);
+  const dossier = await racineDepot(p.dossier);
+  log(`projet ${id} : ${dossier} (forge ${p.forge})`);
+  let ok = true;
+  const r = verifierNestor(dossier);
+  if (!r.ok) {
+    ok = false;
+    for (const pb of r.problemes) log(`  PROBLEME ${pb}`);
+    return false;
+  }
+  const n = r.nestor;
+  const lots = n.modules.modules.flatMap((m) => m.lots.map((l) => `${l.id} [${l.type}, ${l.etat}]`));
+  log(`  .nestor/ valide : « ${n.projet.nom} », profils ${n.projet.profils.join(', ')}, ${n.modules.modules.length} module(s), lots ${lots.join(', ')}, ${n.lots.length} fiche(s)`);
+  log(`  IA : ${Object.entries(n.projet.ia).map(([t, a]) => `${t} → ${a.fournisseur}/${a.modele}`).join(', ')}`);
+  const ignores = await controlerIgnores(dossier);
+  for (const pb of ignores) log(`  PROBLEME ${pb}`);
+  if (ignores.length) ok = false;
+  else log('  Git : .nestor/cache ignoré, preuves versionnées sauf *.sortie.log');
+  for (const profil of profils(n)) {
+    const manquants = manquantsDetection(profil, dossier);
+    if (manquants.length) {
+      ok = false;
+      log(`  PROBLEME profil ${profil.id} non reconnu, absents : ${manquants.join(', ')}`);
+      continue;
+    }
+    log(`  profil ${profil.id} reconnu (${profil.detection.fichiers.join(', ')})`);
+    const executeur = new Executeur(declarationsProfil(profil, dossier));
+    const preuves = path.join(donnees, 'preuves', 'projets', id, 'reconnaissance');
+    for (const pre of profil.prerequis) {
+      const res = await executeur.executer(`prerequis-${pre.id}`, preuves);
+      const version = res.finSortie.split('\n').at(-1) ?? '';
+      log(`  prérequis ${pre.nom} : ${res.statut}${res.statut === 'ok' ? ` (${version})` : ` — ${res.texteIA}`}`);
+      if (res.statut !== 'ok') ok = false;
+    }
+  }
+  return ok;
+}
+
+async function commandeLot(c: ContexteLot, nom: string, fichiers: string[]): Promise<boolean> {
+  if (!(COMMANDES_PROFIL as readonly string[]).includes(nom)) throw new Error(`Commande inconnue : ${nom} (${COMMANDES_PROFIL.join(', ')})`);
+  if (nom === 'tests-cibles' && !fichiers.length) throw new Error('tests-cibles : liste de fichiers attendue');
+  const dossier = await dossierDuLot(c);
+  const liste = profils(nestorValide(dossier));
+  if (liste.length !== 1) throw new Error(`Un seul profil attendu pour l'instant (projet : ${liste.map((p) => p.id).join(', ')})`);
+  const executeur = new Executeur(declarationsProfil(liste[0], dossier, { fichiersCibles: fichiers }));
+  const r = await executeur.executer(nom as CommandeProfil, path.join(dossier, '.nestor', 'preuves', c.lot));
+  log(`${c.lot} ${nom}${fichiers.length ? ` (${fichiers.join(' ')})` : ''} : ${r.statut}, code ${r.code}, ${(r.dureeMs / 1000).toFixed(1)} s, ${r.lignesSortie} lignes`);
+  log(`  sortie complète : ${r.fichierSortie}`);
+  for (const l of r.finSortie.split('\n').slice(-12)) log(`  | ${l}`);
+  if (r.texteIA) log(r.texteIA);
+  return r.statut === 'ok';
+}
+
+/** Rend une réponse FICHIER comme le ferait l'IA, et l'applique par appliquerReponse (profil : exclusions, fins de ligne). */
+async function essaiFichier(c: ContexteLot, chemin: string): Promise<boolean> {
+  const dossier = await dossierDuLot(c);
+  const liste = profils(nestorValide(dossier));
+  const exclus = motifsExclus(liste);
+  const ext = await extraire({ dossier, fichiers: [chemin], motifsExclus: exclus });
+  const f = ext.fichiers[0];
+  let contenu: string;
+  if (f.etat === 'a-creer') {
+    contenu = /\.(cmd|bat)$/i.test(chemin)
+      ? ['@echo off', `rem Lanceur du bac a sable (fichier neuf du lot ${c.lot}, rendu par Nestor)`, 'cd /d "%~dp0.."', 'node dist\\index.js %*', ''].join('\n')
+      : `Fichier neuf du lot ${c.lot}, rendu par Nestor.\n`;
+  } else if (f.etat === 'present' && f.fichierEntierPermis) {
+    const commentaire = /\.(ts|js|mjs|cjs|tsx|jsx)$/i.test(chemin) ? '//' : '#';
+    contenu = `${f.contenu}${f.finLigneFinale ? '' : '\n'}${commentaire} Ligne ajoutée par Nestor (lot ${c.lot}).\n`;
+  } else throw new Error(`${chemin} : ${f.etat === 'exclu' ? `exclu (${f.raison})` : 'FICHIER non permis'}`);
+
+  const m = (mot: string) => `${MARQUEUR}${mot}>>>`;
+  const reponse = [m(`FICHIER ${chemin}`), ...contenu.replace(/\n$/, '').split('\n'), m('FIN')].join('\n') + '\n';
+  const nom = `essai-fichier-${chemin.replace(/[^\w.-]+/g, '_')}`;
+  const r = await appliquerReponse({
+    dossier,
+    plan: [chemin],
+    reponse,
+    dossierPreuves: path.join(dossier, '.nestor', 'preuves', c.lot),
+    nom,
+    motifsExclus: exclus,
+    finsDeLigneNeufs: finsDeLigneNeufs(liste),
+  });
+  log(`${c.lot} FICHIER ${chemin} (${f.etat === 'a-creer' ? 'neuf' : 'existant'}) : ${r.statut}`);
+  if (r.statut !== 'applique') {
+    log(JSON.stringify(r, null, 2));
+    return false;
+  }
+  log(`  patch : ${r.patch}`);
+  log(`  fins de ligne sur le disque : ${finsSurDisque(path.join(dossier, ...chemin.split('/')))}`);
+  return true;
+}
+
+async function actionLot(action: string, c: ContexteLot, suivi: ProjetSuivi, reste: string[]): Promise<boolean> {
+  const forge = creerForge(suivi.forge);
+  switch (action) {
+    case 'ouvrir': {
+      if (!trouverLot(nestorValide(c.depot).modules, c.lot)) throw new Error(`Lot ${c.lot} absent de .nestor/modules.yaml`);
+      const o = await ouvrirLot(c);
+      log(`${c.lot} : dossier de travail ${o.cree ? 'créé' : 'déjà ouvert'} ${o.chemin}, branche ${o.branche} depuis ${o.base}`);
+      return true;
+    }
+    case 'commande':
+      return commandeLot(c, reste[0] ?? '', reste.slice(1));
+    case 'essai-fichier':
+      if (!reste[0]) throw new Error('chemin attendu');
+      return essaiFichier(c, reste[0]);
+    case 'commit': {
+      const dossier = await dossierDuLot(c);
+      const lot = trouverLot(nestorValide(dossier).modules, c.lot);
+      if (!lot) throw new Error(`Lot ${c.lot} absent de .nestor/modules.yaml`);
+      const r = await commiterLot(dossier, (fichiers) => messageCommit(c.lot, lot.titre, fichiers));
+      log(`${c.lot} : commit ${r.commit.slice(0, 7)}, ${r.fichiers.length} fichier(s) : ${r.fichiers.join(', ')}`);
+      log(`  message :\n${r.message.replace(/^/gm, '  > ')}`);
+      log(`  lignes d'attribution dans le commit : ${lignesAttribution(r.message).length} (contrôle après le commit)`);
+      return true;
+    }
+    case 'pousser': {
+      const sha = await pousserLot(c);
+      log(`${c.lot} : ${brancheLot(c.lot)} poussée, origin = local = ${sha.slice(0, 7)}`);
+      return true;
+    }
+    case 'mr': {
+      const dossier = await dossierDuLot(c);
+      const branche = brancheLot(c.lot);
+      const existante = await forge.demandeDeBranche(dossier, branche);
+      if (existante?.etat === 'ouverte') {
+        log(`${c.lot} : demande déjà ouverte #${existante.numero} ${existante.url}`);
+        return true;
+      }
+      const lot = trouverLot(nestorValide(dossier).modules, c.lot);
+      if (!lot) throw new Error(`Lot ${c.lot} absent de .nestor/modules.yaml`);
+      const base = await branchePrincipale(c.depot);
+      const d = await forge.creerDemande({
+        depot: dossier,
+        branche,
+        base,
+        titre: `${c.lot} : ${lot.titre}`,
+        corps: `Demande de fusion créée par Nestor.\n\nLot ${c.lot} (module ${lot.module}, type ${lot.type}), branche ${branche} vers ${base}.\n`,
+      });
+      log(`${c.lot} : demande #${d.numero} créée (${d.etat}) ${d.url}`);
+      return true;
+    }
+    case 'etat': {
+      const e = await etatLot(c, forge);
+      log(`${c.lot} : dossier de travail ${e.dossier ?? 'absent'}`);
+      log(`  branche locale ${brancheLot(c.lot)} : ${e.brancheLocale?.slice(0, 7) ?? 'absente'}`);
+      log(`  branche distante origin/${brancheLot(c.lot)} : ${e.brancheDistante?.slice(0, 7) ?? 'absente'}`);
+      log(`  demande de fusion : ${e.demande ? `#${e.demande.numero} ${e.demande.etat} ${e.demande.url}` : 'aucune'}`);
+      return true;
+    }
+    case 'annuler': {
+      const etapes = await annulerLot(c, forge);
+      log(`${c.lot} : retour arrière fait`);
+      for (const e of etapes) log(`  - ${e}`);
+      return true;
+    }
+    default:
+      throw new Error(`Action de lot inconnue : ${action}`);
+  }
+}
+
+async function principal(): Promise<boolean> {
+  const { values: opt, positionals } = parseArgs({
+    allowPositionals: true,
+    options: { dossier: { type: 'string' }, depot: { type: 'string', default: 'DavidLiger/bac-a-sable' } },
+  });
+  const [commande, ...args] = positionals;
+  switch (commande) {
+    case 'bac-a-sable':
+      await creerBacASable({
+        donnees,
+        dossier: opt.dossier ?? path.join(path.dirname(donnees), 'projets', 'bac-a-sable'),
+        depotGithub: opt.depot!,
+        log: (l) => log(`bac-a-sable : ${l}`),
+      });
+      return true;
+    case 'reconnaitre':
+      if (!args[0]) throw new Error('projet attendu');
+      return reconnaitre(args[0]);
+    case 'lot': {
+      const [action, idProjet, idLot, ...reste] = args;
+      if (!action || !idProjet || !idLot) throw new Error('usage : lot <action> <projet> <lot>');
+      const suivi = projetSuivi(idProjet);
+      return actionLot(action, { depot: suivi.dossier, donnees, projet: idProjet, lot: idLot }, suivi, reste);
+    }
+    default:
+      throw new Error('usage : bac-a-sable | reconnaitre <projet> | lot <action> <projet> <lot> …');
+  }
+}
+
+principal().then(
+  (ok) => {
+    if (!ok) process.exitCode = 1;
+  },
+  (e: Error) => {
+    console.error(masquerSecrets(`ERREUR ${e.name} : ${e.message}`));
+    process.exitCode = 1;
+  },
+);

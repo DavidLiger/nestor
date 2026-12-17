@@ -172,6 +172,24 @@ describe('extraction et patchs', { timeout: 30_000 }, () => {
     expect(lire(d, 'notes.txt')).toBe('a\r\nB\r\nc\r\n');
   });
 
+  it('fichiers neufs : fin de ligne du profil par extension (.cmd en CRLF), LF sinon, en FICHIER comme en PATCH', async () => {
+    const d = depot({ '.gitattributes': '*.cmd -text\n*.ps1 -text\n', 'a.txt': 'a\n' });
+    const reponse = [
+      M('FICHIER scripts/lancer.cmd'), '@echo off', 'echo un', FIN,
+      M('FICHIER scripts/neuf.ts'), 'export const x = 1;', FIN,
+      M('PATCH'), '--- /dev/null', '+++ b/scripts/outil.PS1', '@@ -0,0 +1,2 @@', '+Write-Host un', '+Write-Host deux', FIN,
+    ].join('\n');
+    const plan = ['scripts/lancer.cmd', 'scripts/neuf.ts', 'scripts/outil.PS1'];
+    statut(await appliquer(d, plan, reponse, { finsDeLigneNeufs: { '.cmd': 'crlf', '.ps1': 'crlf' } }), 'applique');
+    expect(lire(d, 'scripts/lancer.cmd')).toBe('@echo off\r\necho un\r\n');
+    expect(lire(d, 'scripts/neuf.ts')).toBe('export const x = 1;\n');
+    expect(lire(d, 'scripts/outil.PS1')).toBe('Write-Host un\r\nWrite-Host deux\r\n');
+    // Sans profil : LF (comportement de L1-03).
+    const d2 = depot({ 'a.txt': 'a\n' });
+    statut(await appliquer(d2, ['lancer.cmd'], [M('FICHIER lancer.cmd'), '@echo off', FIN].join('\n')), 'applique');
+    expect(lire(d2, 'lancer.cmd')).toBe('@echo off\n');
+  });
+
   it('fichiers CRLF avec core.autocrlf=true (cas Windows) : restent CRLF', async () => {
     const d = depot({ 'src/a.ts': A, 'src/b.ts': 'b\n' }, { 'core.autocrlf': 'true' });
     fs.rmSync(path.join(d, 'src'), { recursive: true });

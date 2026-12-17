@@ -1,0 +1,46 @@
+# Profil de stack TypeScript (Node, npm, Vitest).
+# Commandes déclarées par OS (windows obligatoire), converties en commandes déclarées de l'Executeur
+# et lancées dans le dossier de travail du lot. « {fichiers} » : remplacé par la liste des fichiers ciblés.
+id: typescript
+nom: TypeScript (Node, npm, Vitest)
+
+detection:
+  fichiers: [package.json, tsconfig.json]
+
+prerequis:
+  - id: node
+    nom: Node.js
+    commande:
+      windows: { executable: node, args: [--version], delaiSecondes: 30 }
+      linux: { executable: node, args: [--version], delaiSecondes: 30 }
+  - id: npm
+    nom: npm
+    commande:
+      windows: { executable: npm, args: [--version], delaiSecondes: 60 }
+      linux: { executable: npm, args: [--version], delaiSecondes: 60 }
+
+commandes:
+  installation:
+    windows: { executable: npm, args: [ci, --no-audit, --no-fund], delaiSecondes: 900, env: { NO_COLOR: '1' } }
+    linux: { executable: npm, args: [ci, --no-audit, --no-fund], delaiSecondes: 900, env: { NO_COLOR: '1' } }
+  build:
+    windows: { executable: npm, args: [run, build], delaiSecondes: 600, env: { NO_COLOR: '1' } }
+    linux: { executable: npm, args: [run, build], delaiSecondes: 600, env: { NO_COLOR: '1' } }
+  tests:
+    windows: { executable: npx, args: [--no, --, vitest, run], delaiSecondes: 900, env: { NO_COLOR: '1' } }
+    linux: { executable: npx, args: [--no, --, vitest, run], delaiSecondes: 900, env: { NO_COLOR: '1' } }
+  tests-cibles:
+    windows: { executable: npx, args: [--no, --, vitest, run, '{fichiers}'], delaiSecondes: 600, env: { NO_COLOR: '1' } }
+    linux: { executable: npx, args: [--no, --, vitest, run, '{fichiers}'], delaiSecondes: 600, env: { NO_COLOR: '1' } }
+  lancement:
+    windows: { executable: npm, args: [start], delaiSecondes: 120, env: { NO_COLOR: '1' } }
+    linux: { executable: npm, args: [start], delaiSecondes: 120, env: { NO_COLOR: '1' } }
+
+# En plus des exclusions de L1-03 (secrets) : nom de fichier, * et ? permis.
+exclusions: [.npmrc, '*.tsbuildinfo', '*.map', package-lock.json]
+
+# Fin de ligne d'un fichier neuf, par extension (LF sinon).
+finsDeLigne:
+  .cmd: crlf
+  .bat: crlf
+  .ps1: crlf

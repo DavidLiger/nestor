@@ -12,6 +12,7 @@ import {
   ErreurPatch,
   finsDeLigne,
   git,
+  type FinsDeLigne,
   gitOk,
   lireBlob,
   racineDepot,
@@ -33,6 +34,14 @@ export interface OptionsApplication {
   motifsExclus?: readonly string[];
   /** Fichiers hors plan acceptés par David après un refus « hors-plan ». */
   horsPlanAutorises?: readonly string[];
+  /** Fin de ligne d'un fichier neuf, par extension (« .cmd » → crlf), venue du profil de stack ; LF sinon. */
+  finsDeLigneNeufs?: Readonly<Record<string, FinsDeLigne>>;
+}
+
+/** Fin de ligne d'un fichier neuf d'après son extension (LF par défaut). */
+export function finsDeLigneNeuf(chemin: string, table: Readonly<Record<string, FinsDeLigne>> = {}): FinsDeLigne {
+  const ext = path.posix.extname(chemin).toLowerCase();
+  return (Object.hasOwn(table, ext) && table[ext]) || 'lf';
 }
 
 export type ResultatApplication =
@@ -85,7 +94,12 @@ interface OperationFichier {
  * (avant = fichier du dossier de travail, après = contenu de l'IA) comparés par git diff-tree.
  * Le dossier de travail n'est pas touché.
  */
-async function patchDesFichiers(racine: string, ops: OperationFichier[], seuil: number): Promise<string> {
+async function patchDesFichiers(
+  racine: string,
+  ops: OperationFichier[],
+  seuil: number,
+  finsNeufs: Readonly<Record<string, FinsDeLigne>>,
+): Promise<string> {
   if (!ops.length) return '';
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nestor-index-'));
   try {
@@ -97,7 +111,7 @@ async function patchDesFichiers(racine: string, ops: OperationFichier[], seuil: 
       const surDisque = fs.existsSync(disque) && fs.lstatSync(disque).isFile();
       const mode = head?.type === 'blob' ? head.mode : '100644';
       let shaAvant: string | null = null;
-      let finsDisque: 'lf' | 'crlf' = 'lf';
+      let finsDisque: FinsDeLigne = finsDeLigneNeuf(op.chemin, finsNeufs);
       if (surDisque) {
         const brut = fs.readFileSync(disque);
         finsDisque = finsDeLigne(brut);
@@ -195,8 +209,12 @@ export async function appliquerReponse(o: OptionsApplication): Promise<ResultatA
       if (vus.has(c)) throw new ErreurFormat(`${c} modifié deux fois dans la réponse`);
       vus.add(c);
     }
-    for (const s of sections) if (s.ancien !== null && (await finsDepot(racine, s.ancien)) === 'crlf') versCrlf(s);
-    texte = ecrireSections(sections) + (await patchDesFichiers(racine, ops, seuil));
+    const finsNeufs = o.finsDeLigneNeufs ?? {};
+    for (const s of sections) {
+      const fins = s.ancien !== null ? await finsDepot(racine, s.ancien) : s.nouveau !== null ? finsDeLigneNeuf(s.nouveau, finsNeufs) : 'lf';
+      if (fins === 'crlf') versCrlf(s);
+    }
+    texte = ecrireSections(sections) + (await patchDesFichiers(racine, ops, seuil, finsNeufs));
   } catch (e) {
     if (e instanceof ErreurFormat) return refusFormat(e.message);
     throw e;

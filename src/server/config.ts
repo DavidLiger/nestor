@@ -17,6 +17,19 @@ const schemaPatchs = z.object({
   tailleMaxExtractionKo: z.number().int().min(1).max(10240).default(256),
 });
 
+/** Projet suivi par Nestor (clé projets de config.yaml). */
+const schemaProjetSuivi = z
+  .object({
+    id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+    /** Racine du dépôt du projet (copie principale). */
+    dossier: z.string().min(1),
+    /** Forge des demandes de fusion (glab viendra plus tard). */
+    forge: z.enum(['github']).default('github'),
+  })
+  .strict();
+
+export type ProjetSuivi = z.infer<typeof schemaProjetSuivi>;
+
 export const schemaConfig = z.object({
   port: z.number().int().min(1024).max(65535).default(4317),
   motDePasse: z.string().startsWith('scrypt$').optional(),
@@ -28,6 +41,10 @@ export const schemaConfig = z.object({
     })
     .prefault({}),
   patchs: schemaPatchs.prefault({}),
+  projets: z
+    .array(schemaProjetSuivi)
+    .default([])
+    .refine((l) => new Set(l.map((p) => p.id)).size === l.length, 'projet en double dans projets'),
 });
 
 export type Config = z.infer<typeof schemaConfig>;
