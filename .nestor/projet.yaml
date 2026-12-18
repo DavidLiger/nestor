@@ -1,0 +1,15 @@
+# Nestor, projet de Nestor : les lots de Nestor (à partir de L1-07a) sont menés par Nestor sur ce dépôt,
+# dans un dossier de travail à part ; l'instance en service n'est mise à jour qu'après la fusion (mettre-a-jour-nestor.cmd).
+nom: Nestor
+capacites:
+  interface: web app (React, Vite, Tailwind, PWA) servie par le serveur local ; PC d'abord, téléphone Android en contrôle à distance
+  donnees: SQLite (node:sqlite) et fichiers YAML / Markdown, hors du dépôt
+  plateformes: [windows]
+  livraison: demande de fusion sur GitHub, puis mise à jour de la copie principale par mettre-a-jour-nestor.cmd
+  cibles: [node, navigateur PC, navigateur Android]
+  taille: moyenne
+profils: [typescript]
+ia:
+  plan: { fournisseur: claude-cli, modele: opus }
+  code: { fournisseur: claude-cli, modele: sonnet }
+  fiche: { fournisseur: claude-cli, modele: sonnet }

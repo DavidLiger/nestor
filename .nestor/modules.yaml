@@ -1,0 +1,14 @@
+# Lots de Nestor menés par Nestor. Ils passeront dans plan.yaml (plan maître) en L1-07c.
+modules:
+  - id: INTERFACE
+    titre: Interface
+    dependances: []
+    lots:
+      - { id: L1-07a, titre: Squelette de l'interface, type: nouveau, etat: a-venir }
+      - { id: L1-07b, titre: Accueil et lot en cours, type: nouveau, etat: a-venir }
+      - { id: L1-07d, titre: Onglet Plan et fiche de lot, type: nouveau, etat: a-venir }
+  - id: PLAN
+    titre: Plan et supervision
+    dependances: []
+    lots:
+      - { id: L1-07c, titre: Plan maître et supervision, type: nouveau, etat: a-venir }
