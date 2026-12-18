@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Nestor — architecture du projet</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;background:#F7F5F0;color:#1C1F26}
+h1,h2,h3{font-family:'Space Grotesk',Inter,sans-serif;letter-spacing:-0.01em}
+a{color:#2B4C8C}a:hover{color:#1E2A44}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;border:1px solid #E6E1D6;border-radius:14px;background:#FFFFFF;font-size:14px}
+.t th,.t td{padding:11px 14px;border-bottom:1px solid #EFEBE3;text-align:left;vertical-align:middle}
+.t thead th{background:#FBFAF6}
+.t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:none}
+</style>
+</helmet>
+<div style="min-height: 870px; display: flex; flex-direction: column">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 10px 24px; background: #1E2A44; color: #F7F5F0">
+<a href="Accueil.dc.html" style="display: flex; align-items: center; gap: 10px; color: #FFFFFF; text-decoration: none"><svg role="img" aria-label="Nestor, le robot majordome" width="38" height="38" viewBox="0 0 64 64" style="flex-shrink: 0"><path d="M32 6 V12" stroke="#C9962E" stroke-width="2.5" stroke-linecap="round"/><circle cx="32" cy="5" r="3" fill="#C9962E"/><rect x="8" y="22" width="5" height="10" rx="2" fill="#C9962E"/><rect x="51" y="22" width="5" height="10" rx="2" fill="#C9962E"/><rect x="12" y="12" width="40" height="30" rx="12" fill="#F3EFE6" stroke="#1E2A44" stroke-width="2.5"/><rect x="18" y="18" width="28" height="18" rx="8" fill="#1E2A44"/><circle cx="26" cy="27" r="3.5" fill="#7FE3C4"/><circle cx="38" cy="27" r="3.5" fill="#7FE3C4"/><circle cx="38" cy="27" r="6" fill="none" stroke="#C9962E" stroke-width="1.8"/><path d="M44 29 Q47 34 45 40" fill="none" stroke="#C9962E" stroke-width="1.2"/><path d="M27 32 Q32 35 37 32" fill="none" stroke="#7FE3C4" stroke-width="2" stroke-linecap="round"/><rect x="28" y="41" width="8" height="4" fill="#555D6B"/><path d="M16 60 L18 47 Q32 41 46 47 L48 60 Z" fill="#1E2A44"/><path d="M26 45 L32 55 L38 45 Z" fill="#FFFFFF"/><path d="M27 45 L32 48 L27 51 Z M37 45 L32 48 L37 51 Z" fill="#C9962E"/></svg><span style="display: flex; flex-direction: column"><span style="font-family: 'Space Grotesk', Inter, sans-serif; font-weight: 700; font-size: 20px; letter-spacing: 0.01em">Nestor</span><span style="font-size: 11px; color: #C9CED9">ton majordome de dev</span></span></a>
+<label style="display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; border-radius: 20px; background: #2A3858; font-size: 13px; color: #C9CED9">Projet<select style="padding: 6px 10px; border-radius: 16px; border: none; background: #F7F5F0; color: #1C1F26; font-size: 14px; font-weight: 600; font-family: inherit"><option>Tous les projets</option><option selected>Jeu voiture</option><option>Appli décors</option><option>Nestor</option><option>Bac à sable</option></select></label>
+<label style="flex: 1 1 280px; max-width: 520px; display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-radius: 10px; background: #2A3858; color: #C9CED9"><svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true" style="flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"><circle cx="9" cy="9" r="5"/><path d="M13 13 L17 17"/></svg><input type="search" aria-label="Recherche globale" placeholder="Chercher un lot, une décision, un document…" style="flex: 1 1 auto; min-width: 0; border: none; background: transparent; color: #FFFFFF; font-size: 14px; font-family: inherit; outline: none"><span style="padding: 2px 7px; border-radius: 6px; border: 1px solid #4A5878; font-size: 11px">Ctrl K</span></label>
+<div style="flex-grow: 1"></div>
+<span style="display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 20px; background: #2A3858; font-size: 13px; color: #E6E9F0"><span style="width: 8px; height: 8px; border-radius: 4px; background: #4ADE80"></span>Je code L1-07b · tâche 2/3</span>
+<a href="Accueil.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 10px; background: #C9962E; color: #1C1F26; font-size: 14px; font-weight: 700; text-decoration: none">À faire pour moi<span style="padding: 0 8px; border-radius: 10px; background: #1E2A44; color: #FFFFFF; font-size: 13px">4</span></a>
+</header>
+<nav aria-label="Onglets" style="display: flex; flex-wrap: wrap; gap: 2px; padding: 0 20px; background: #FFFFFF; border-bottom: 1px solid #E6E1D6"><a href="Accueil.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 13px 14px 11px; font-size: 14px; text-decoration: none; color: #555D6B; border-bottom: 3px solid transparent; font-weight: 500"><svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true" style="flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"><path d="M3 10 L10 4 L17 10 V17 H12 V12 H8 V17 H3 Z"/></svg>Accueil</a><a href="Cadrage.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 13px 14px 11px; font-size: 14px; text-decoration: none; color: #555D6B; border-bottom: 3px solid transparent; font-weight: 500"><svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true" style="flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"><path d="M4 16 V13 L13 4 L16 7 L7 16 Z"/><path d="M11 6 L14 9"/></svg>Conception<span style="padding: 0 7px; border-radius: 9px; background: #FDF0E1; color: #9A4A0B; font-size: 12px; font-weight: 700">2</span></a><a href="Lots.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 13px 14px 11px; font-size: 14px; text-decoration: none; color: #555D6B; border-bottom: 3px solid transparent; font-weight: 500"><svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true" style="flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"><path d="M7 6 H17 M7 10 H17 M7 14 H17"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="10" r="1"/><circle cx="4" cy="14" r="1"/></svg>Plan</a><a href="Main.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 13px 14px 11px; font-size: 14px; text-decoration: none; color: #555D6B; border-bottom: 3px solid transparent; font-weight: 500"><svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true" style="flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"><circle cx="10" cy="10" r="7"/><path d="M8.5 7 L13 10 L8.5 13 Z"/></svg>Lot en cours<span style="width: 8px; height: 8px; border-radius: 4px; background: #B45309"></span></a><a href="Graphe.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 13px 14px 11px; font-size: 14px; text-decoration: none; color: #1E2A44; border-bottom: 3px solid #C9962E; font-weight: 600"><svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true" style="flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"><circle cx="5" cy="5" r="2"/><circle cx="15" cy="5" r="2"/><circle cx="10" cy="15" r="2"/><path d="M6.5 6.5 L9 13 M13.5 6.5 L11 13"/></svg>Architecture</a><a href="Pipeline.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 13px 14px 11px; font-size: 14px; text-decoration: none; color: #555D6B; border-bottom: 3px solid transparent; font-weight: 500"><svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true" style="flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"><path d="M5 15 L15 5 M8 5 H15 V12"/></svg>Livraison</a><a href="Documents.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 13px 14px 11px; font-size: 14px; text-decoration: none; color: #555D6B; border-bottom: 3px solid transparent; font-weight: 500"><svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true" style="flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"><path d="M5 3 H12 L15 6 V17 H5 Z"/><path d="M12 3 V6 H15 M7.5 10 H12.5 M7.5 13 H12.5"/></svg>Documents</a></nav>
+
+
+
+
+
+<main style="max-width: 1400px; width: 100%; box-sizing: border-box; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h1 style="margin: 0; font-size: 26px; font-weight: 700">Architecture — Jeu voiture</h1>
+<div style="font-size: 14px; color: #3F4652">Clique un module ou une flèche : l'explication s'affiche à droite. Vert : terminé · bleu : en cours · gris : à faire.</div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+
+<div style="flex: 999 1 600px; min-width: 0; overflow-x: auto; background: #FFFFFF; border: 1px solid #E6E1D6; border-radius: 12px">
+<div style="position: relative; width: 940px; height: 580px">
+<svg aria-hidden="true" width="8" height="188" viewBox="0 0 8 188" preserveAspectRatio="none" style="position: absolute; left: 196px; top: 136px; width: 8px; height: 188px; overflow: visible; fill: none; stroke: #8E8676; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><path d="M 4 0 L 4 188"></path></svg>
+<svg role="img" aria-label="De Contrôles tactiles vers Course : commandes" width="199" height="8" viewBox="0 0 199 8" preserveAspectRatio="none" style="position: absolute; left: 200px; top: 320px; width: 199px; height: 8px; overflow: visible; fill: none; stroke: #8E8676; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-1" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#8E8676" stroke="none" style="stroke: none; fill: #8E8676; fill: context-stroke"/></marker></defs><path d="M 0 4 L 195 4" marker-end="url(#dc-arrow-head-filled-1)"></path></svg>
+<svg role="img" aria-label="De Écrans et menus vers Course : lancement de la scène" width="8" height="143" viewBox="0 0 8 143" preserveAspectRatio="none" style="position: absolute; left: 496px; top: 136px; width: 8px; height: 143px; overflow: visible; fill: none; stroke: #8E8676; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-2" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#8E8676" stroke="none" style="stroke: none; fill: #8E8676; fill: context-stroke"/></marker></defs><path d="M 4 0 L 4 139" marker-end="url(#dc-arrow-head-filled-2)"></path></svg>
+<svg aria-hidden="true" width="8" height="188" viewBox="0 0 8 188" preserveAspectRatio="none" style="position: absolute; left: 796px; top: 136px; width: 8px; height: 188px; overflow: visible; fill: none; stroke: #8E8676; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><path d="M 4 0 L 4 188"></path></svg>
+<svg role="img" aria-label="Entre Scores et Course : score de fin de course" width="199" height="8" viewBox="0 0 199 8" preserveAspectRatio="none" style="position: absolute; left: 601px; top: 320px; width: 199px; height: 8px; overflow: visible; fill: none; stroke: #8E8676; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-3" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#8E8676" stroke="none" style="stroke: none; fill: #8E8676; fill: context-stroke"/></marker></defs><path d="M 199 4 L 4 4" marker-end="url(#dc-arrow-head-filled-3)"></path></svg>
+<svg role="img" aria-label="De Course vers Accès de test" width="8" height="91" viewBox="0 0 8 91" preserveAspectRatio="none" style="position: absolute; left: 496px; top: 368px; width: 8px; height: 91px; overflow: visible; fill: none; stroke: #8E8676; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-4" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#8E8676" stroke="none" style="stroke: none; fill: #8E8676; fill: context-stroke"/></marker></defs><path d="M 4 0 L 4 87" marker-end="url(#dc-arrow-head-filled-4)"></path></svg>
+
+<div style="position: absolute; left: 100px; top: 60px; width: 200px; height: 76px; box-sizing: border-box; padding: 8px; display: flex; align-items: center; justify-content: center; text-align: center; background: #E7F3EC; border: 2px solid #2F7D4F; border-radius: 10px; font-size: 14px"><span><b>Contrôles tactiles</b><br>2 lots · 100 %</span></div>
+<div style="position: absolute; left: 400px; top: 60px; width: 200px; height: 76px; box-sizing: border-box; padding: 8px; display: flex; align-items: center; justify-content: center; text-align: center; background: #E7F3EC; border: 2px solid #2F7D4F; border-radius: 10px; font-size: 14px"><span><b>Écrans et menus</b><br>3 lots · 67 %</span></div>
+<div style="position: absolute; left: 700px; top: 60px; width: 200px; height: 76px; box-sizing: border-box; padding: 8px; display: flex; align-items: center; justify-content: center; text-align: center; background: #E7F3EC; border: 2px solid #2F7D4F; border-radius: 10px; font-size: 14px"><span><b>Scores</b><br>2 lots · 50 %</span></div>
+<div style="position: absolute; left: 400px; top: 280px; width: 200px; height: 88px; box-sizing: border-box; padding: 8px; display: flex; align-items: center; justify-content: center; text-align: center; background: #E8EEF8; border: 3px solid #2B4C8C; border-radius: 10px; font-size: 14px"><span><b>Course (Phaser)</b><br>4 lots · 75 % · sélectionné</span></div>
+<div style="position: absolute; left: 400px; top: 460px; width: 200px; height: 76px; box-sizing: border-box; padding: 8px; display: flex; align-items: center; justify-content: center; text-align: center; background: #F1EEE7; border: 2px solid #B9B2A3; border-radius: 10px; font-size: 14px"><span><b>Accès de test</b><br>mode test seulement</span></div>
+<div style="position: absolute; left: 244px; top: 292px; width: 120px; text-align: center; font-size: 13px; line-height: 16px; color: #555D6B">commandes</div>
+<div style="position: absolute; left: 512px; top: 200px; width: 96px; font-size: 13px; line-height: 16px; color: #555D6B">scène</div>
+<div style="position: absolute; left: 640px; top: 292px; width: 120px; text-align: center; font-size: 13px; line-height: 16px; color: #555D6B">score</div>
+</div>
+</div>
+
+<aside style="flex: 1 1 300px; max-width: 400px; display: flex; flex-direction: column; gap: 14px">
+<section style="background: #FFFFFF; border: 1px solid #E6E1D6; border-radius: 16px; padding: 20px 22px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.55">
+<h2 style="margin: 0; font-size: 17px; font-weight: 600">Course (Phaser)</h2>
+<div><b>Rôle :</b> la scène de course : voiture, piste, chronomètre, collisions.</div>
+<div><b>Reçoit :</b> les commandes tactiles et la scène lancée par les menus ; envoie le score en fin de course.</div>
+<div><b>Lots :</b> 3 validés, 1 à venir. <a href="Lots.dc.html">Voir les lots</a></div>
+<div style="padding: 10px 12px; border-radius: 8px; background: #F7F5F0; font-size: 13px">Diagramme <b>mesuré</b> d'après le code (dépendances réelles). Les flux et séquences du module sont dans sa documentation.</div>
+<a href="#">Documentation du module (avec diagrammes)</a>
+</section>
+<section style="background: #FFFFFF; border: 1px solid #E6E1D6; border-radius: 16px; padding: 20px 22px; display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 16px; font-weight: 600">Expliquer</h2>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #555D6B">Pose ta question sur ce module
+<input type="text" placeholder="ex. comment le chronomètre est-il arrêté ?" style="padding: 10px 12px; border: 1px solid #D6CFBF; border-radius: 8px; font-size: 14px; font-family: inherit"></label>
+<div style="font-size: 13px; color: #3F4652">Claude répond à partir de la documentation, des fiches de lots et du code, en citant les fichiers.</div>
+</section>
+</aside>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":870}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
