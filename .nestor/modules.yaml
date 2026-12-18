@@ -4,7 +4,7 @@ modules:
     titre: Interface
     dependances: []
     lots:
-      - { id: L1-07a, titre: Squelette de l'interface, type: nouveau, etat: a-venir }
+      - { id: L1-07a, titre: Squelette de l'interface, type: nouveau, etat: valide }
       - { id: L1-07b, titre: Accueil et lot en cours, type: nouveau, etat: a-venir }
       - { id: L1-07d, titre: Onglet Plan et fiche de lot, type: nouveau, etat: a-venir }
   - id: PLAN

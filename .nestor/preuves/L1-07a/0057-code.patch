@@ -1,0 +1,509 @@
+diff --git a/src/web/src/App.tsx b/src/web/src/App.tsx
+index ff5530ced0d702ca7574c0a4d74549c51554e245..c28fba05bc3cf042602864a72d6184954bcd9f65 100644
+--- a/src/web/src/App.tsx
++++ b/src/web/src/App.tsx
+@@ -1,45 +1,65 @@
+ import { useCallback, useEffect, useState, type FormEvent } from 'react';
++import { useDonnees } from './donnees';
++import { BarreHaut } from './composants/BarreHaut';
++import { ColonneWidgets } from './composants/ColonneWidgets';
++import { Mascotte } from './composants/Mascotte';
++import { Onglets, type IdOnglet } from './composants/Onglets';
++import { ZoneVide } from './composants/ZoneVide';
+ 
+-type EtatServeur = {
+-  nom: string;
+-  version: string;
+-  enMarche: boolean;
+-  demarreLe: string;
+-  dureeSecondes: number;
+-  node: string;
+-  plateforme: string;
+-  donnees: string;
++const ZONES: Partial<Record<IdOnglet, { titre: string; lot: string }>> = {
++  accueil: { titre: 'Accueil', lot: 'L1-07b' },
++  plan: { titre: 'Plan', lot: 'L1-07d' },
++  lot: { titre: 'Lot en cours', lot: 'L1-07b' },
+ };
+ 
+-function duree(secondes: number): string {
+-  const j = Math.floor(secondes / 86400);
+-  const h = Math.floor((secondes % 86400) / 3600);
+-  const m = Math.floor((secondes % 3600) / 60);
+-  return j ? `${j} j ${h} h` : h ? `${h} h ${m} min` : `${m} min ${secondes % 60} s`;
++/** Cadre de l'interface, affiché une fois connecté. */
++function Cadre({ onDeconnexion }: { onDeconnexion: () => void }) {
++  const donnees = useDonnees();
++  const [onglet, setOnglet] = useState<IdOnglet>('accueil');
++  const [projet, setProjet] = useState('tous');
++  const zone = ZONES[onglet] ?? ZONES.accueil!;
++
++  useEffect(() => {
++    if (donnees.nonConnecte) onDeconnexion();
++  }, [donnees.nonConnecte, onDeconnexion]);
++
++  // Projet choisi disparu : retour à « Tous les projets ».
++  const projetValide = projet === 'tous' || donnees.projets.some((p) => p.id === projet) ? projet : 'tous';
++
++  return (
++    <div className="flex min-h-dvh flex-col">
++      <BarreHaut donnees={donnees} projet={projetValide} onProjet={setProjet} onDeconnexion={onDeconnexion} />
++      <Onglets courant={onglet} onChoisir={setOnglet} pastilles={{ lot: donnees.attentes.length > 0 }} />
++      <main
++        className="mx-auto box-border flex w-full flex-wrap items-start"
++        style={{ maxWidth: 1360, padding: '28px 24px', gap: 24 }}
++      >
++        <div className="flex min-w-0 flex-col" style={{ flex: '999 1 640px', gap: 22 }}>
++          <ZoneVide titre={zone.titre} lot={zone.lot} />
++        </div>
++        <ColonneWidgets />
++      </main>
++    </div>
++  );
+ }
+ 
+ export function App() {
+-  const [etat, setEtat] = useState<EtatServeur | null>(null);
+   const [connecte, setConnecte] = useState<boolean | null>(null);
+   const [motDePasse, setMotDePasse] = useState('');
+   const [erreur, setErreur] = useState('');
+ 
+-  const charger = useCallback(async () => {
++  const verifier = useCallback(async () => {
+     try {
+-      const rep = await fetch('/api/etat');
+-      if (rep.status === 401) return setConnecte(false);
+-      setEtat(await rep.json());
+-      setConnecte(true);
++      const rep = await fetch('/api/projets');
++      setConnecte(rep.status !== 401);
+     } catch {
+       setErreur('Serveur Nestor injoignable.');
+     }
+   }, []);
+ 
+   useEffect(() => {
+-    charger();
+-    const minuterie = setInterval(() => connecte && charger(), 10_000);
+-    return () => clearInterval(minuterie);
+-  }, [charger, connecte]);
++    void verifier();
++  }, [verifier]);
+ 
+   async function seConnecter(e: FormEvent) {
+     e.preventDefault();
+@@ -54,29 +74,26 @@ export function App() {
+       return setErreur(corps.erreur ?? 'Connexion refusée.');
+     }
+     setMotDePasse('');
+-    await charger();
++    await verifier();
+   }
+ 
+-  async function seDeconnecter() {
++  const seDeconnecter = useCallback(async () => {
+     await fetch('/api/deconnexion', { method: 'POST' });
+-    setEtat(null);
+     setConnecte(false);
+-  }
++  }, []);
++
++  if (connecte) return <Cadre onDeconnexion={seDeconnecter} />;
+ 
+   return (
+     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-6 p-6">
+-      <header className="flex items-center justify-between">
+-        <h1 className="text-3xl font-semibold tracking-tight">Nestor</h1>
+-        {connecte && (
+-          <button onClick={seDeconnecter} className="rounded-md border border-slate-600 px-3 py-1 text-sm">
+-            Se déconnecter
+-          </button>
+-        )}
++      <header className="flex items-center gap-3">
++        <Mascotte taille={48} />
++        <h1 className="m-0 text-3xl font-semibold tracking-tight">Nestor</h1>
+       </header>
+ 
+       {connecte === false && (
+-        <form onSubmit={seConnecter} className="flex flex-col gap-3 rounded-xl bg-slate-800 p-5">
+-          <label htmlFor="mdp" className="text-sm text-slate-300">
++        <form onSubmit={seConnecter} className="carte">
++          <label htmlFor="mdp" className="text-sm" style={{ color: '#555D6B' }}>
+             Mot de passe
+           </label>
+           <input
+@@ -85,42 +102,24 @@ export function App() {
+             autoComplete="current-password"
+             value={motDePasse}
+             onChange={(e) => setMotDePasse(e.target.value)}
+-            className="rounded-md bg-slate-900 px-3 py-2 outline-none ring-1 ring-slate-600 focus:ring-sky-500"
++            className="rounded-md px-3 py-2 outline-none"
++            style={{ border: '1px solid #D6CFBF', background: '#FBFAF6' }}
+           />
+-          <button type="submit" className="rounded-md bg-sky-600 px-3 py-2 font-medium">
++          <button
++            type="submit"
++            className="rounded-md px-3 py-2 font-medium"
++            style={{ background: '#C9962E', color: '#1C1F26', border: 'none' }}
++          >
+             Se connecter
+           </button>
+         </form>
+       )}
+ 
+       {erreur && (
+-        <p role="alert" className="rounded-md bg-red-900/60 px-3 py-2 text-sm">
++        <p role="alert" className="rounded-md px-3 py-2 text-sm" style={{ background: '#FDECEA', color: '#B42318' }}>
+           {erreur}
+         </p>
+       )}
+-
+-      {connecte && etat && (
+-        <section className="rounded-xl bg-slate-800 p-5">
+-          <p className="mb-3 flex items-center gap-2 font-medium">
+-            <span className="inline-block h-3 w-3 rounded-full bg-emerald-400" />
+-            Serveur : en marche
+-          </p>
+-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+-            <dt className="text-slate-400">Version</dt>
+-            <dd>{etat.version}</dd>
+-            <dt className="text-slate-400">Démarré le</dt>
+-            <dd>{new Date(etat.demarreLe).toLocaleString('fr-FR')}</dd>
+-            <dt className="text-slate-400">Depuis</dt>
+-            <dd>{duree(etat.dureeSecondes)}</dd>
+-            <dt className="text-slate-400">Node</dt>
+-            <dd>{etat.node}</dd>
+-            <dt className="text-slate-400">Machine</dt>
+-            <dd>{etat.plateforme}</dd>
+-            <dt className="text-slate-400">Données</dt>
+-            <dd className="break-all">{etat.donnees}</dd>
+-          </dl>
+-        </section>
+-      )}
+     </main>
+   );
+ }
+diff --git a/src/web/src/composants/BarreHaut.tsx b/src/web/src/composants/BarreHaut.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..9ca33820d53ca9736e8e22724ed72a77d5737352
+--- /dev/null
++++ b/src/web/src/composants/BarreHaut.tsx
+@@ -0,0 +1,143 @@
++/** Barre du haut : mascotte, sélecteur de projet, recherche inactive, état de Nestor, « À faire pour moi ». */
++import { phraseEtat, type Donnees } from '../donnees';
++import { IconeRecherche } from './Icones';
++import { Mascotte } from './Mascotte';
++
++interface Props {
++  donnees: Donnees;
++  projet: string;
++  onProjet: (id: string) => void;
++  onDeconnexion: () => void;
++}
++
++export function BarreHaut({ donnees, projet, onProjet, onDeconnexion }: Props) {
++  const travaille = !!donnees.etat && !donnees.etat.auRepos && !!donnees.etat.travail;
++  return (
++    <header
++      className="flex flex-wrap items-center gap-4"
++      style={{ padding: '10px 24px', background: '#1E2A44', color: '#F7F5F0' }}
++    >
++      <div className="flex items-center gap-2.5" style={{ color: '#FFFFFF' }}>
++        <Mascotte taille={38} />
++        <span className="flex flex-col">
++          <h1 className="m-0 font-titre" style={{ fontWeight: 700, fontSize: 20, letterSpacing: '0.01em' }}>
++            Nestor
++          </h1>
++          <span style={{ fontSize: 11, color: '#C9CED9' }}>ton majordome de dev</span>
++        </span>
++      </div>
++
++      <label
++        className="flex items-center gap-2"
++        style={{ padding: '4px 4px 4px 12px', borderRadius: 20, background: '#2A3858', fontSize: 13, color: '#C9CED9' }}
++      >
++        Projet
++        <select
++          value={projet}
++          onChange={(e) => onProjet(e.target.value)}
++          style={{
++            padding: '6px 10px',
++            borderRadius: 16,
++            border: 'none',
++            background: '#F7F5F0',
++            color: '#1C1F26',
++            fontSize: 14,
++            fontWeight: 600,
++            fontFamily: 'inherit',
++          }}
++        >
++          <option value="tous">Tous les projets</option>
++          {donnees.projets.map((p) => (
++            <option key={p.id} value={p.id}>
++              {p.nom}
++            </option>
++          ))}
++        </select>
++      </label>
++
++      <label
++        className="flex items-center gap-2.5"
++        style={{
++          flex: '1 1 280px',
++          maxWidth: 520,
++          padding: '9px 14px',
++          borderRadius: 10,
++          background: '#2A3858',
++          color: '#C9CED9',
++          opacity: 0.7,
++        }}
++      >
++        <IconeRecherche />
++        <input
++          type="search"
++          disabled
++          aria-label="Recherche globale"
++          placeholder="Chercher un lot, une décision, un document…"
++          style={{
++            flex: '1 1 auto',
++            minWidth: 0,
++            border: 'none',
++            background: 'transparent',
++            color: '#FFFFFF',
++            fontSize: 14,
++            fontFamily: 'inherit',
++            outline: 'none',
++          }}
++        />
++        <span style={{ padding: '2px 7px', borderRadius: 6, border: '1px solid #4A5878', fontSize: 11, color: '#7A859C' }}>
++          Ctrl K
++        </span>
++      </label>
++
++      <div style={{ flexGrow: 1 }} />
++
++      <span
++        role="status"
++        className="flex items-center gap-2"
++        style={{ padding: '7px 12px', borderRadius: 20, background: '#2A3858', fontSize: 13, color: '#E6E9F0' }}
++      >
++        <span
++          aria-hidden="true"
++          style={{ width: 8, height: 8, borderRadius: 4, background: travaille ? '#4ADE80' : '#8A93A6' }}
++        />
++        {phraseEtat(donnees.etat)}
++      </span>
++
++      <button
++        type="button"
++        className="flex items-center gap-2"
++        style={{
++          padding: '9px 14px',
++          borderRadius: 10,
++          border: 'none',
++          background: '#C9962E',
++          color: '#1C1F26',
++          fontSize: 14,
++          fontWeight: 700,
++          fontFamily: 'inherit',
++        }}
++      >
++        À faire pour moi
++        <span style={{ padding: '0 8px', borderRadius: 10, background: '#1E2A44', color: '#FFFFFF', fontSize: 13 }}>
++          {donnees.attentes.length}
++        </span>
++      </button>
++
++      <button
++        type="button"
++        onClick={onDeconnexion}
++        style={{
++          padding: '6px 12px',
++          borderRadius: 10,
++          border: '1px solid #4A5878',
++          background: 'transparent',
++          color: '#C9CED9',
++          fontSize: 13,
++          fontFamily: 'inherit',
++        }}
++      >
++        Se déconnecter
++      </button>
++    </header>
++  );
++}
+diff --git a/src/web/src/composants/ColonneWidgets.tsx b/src/web/src/composants/ColonneWidgets.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..a62d11dd3bc3ef5fd60576ca7d5751698e321050
+--- /dev/null
++++ b/src/web/src/composants/ColonneWidgets.tsx
+@@ -0,0 +1,10 @@
++/** Colonne de widgets à droite : vide dans ce lot. */
++export function ColonneWidgets() {
++  return (
++    <aside
++      aria-label="Widgets"
++      className="flex flex-col gap-[18px]"
++      style={{ flex: '1 1 320px', maxWidth: 400 }}
++    />
++  );
++}
+diff --git a/src/web/src/composants/Onglets.tsx b/src/web/src/composants/Onglets.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..7430dbb25e02883797c97ee82f817a5cf63b38d6
+--- /dev/null
++++ b/src/web/src/composants/Onglets.tsx
+@@ -0,0 +1,82 @@
++/** Barre d'onglets : icône, compteur éventuel ; Accueil, Plan et Lot en cours cliquables, les autres grisés. */
++import { Icone, type NomIcone } from './Icones';
++
++export type IdOnglet = 'accueil' | 'conception' | 'plan' | 'lot' | 'architecture' | 'livraison' | 'documents';
++
++interface Definition {
++  id: IdOnglet;
++  titre: string;
++  icone: NomIcone;
++  actif: boolean;
++}
++
++export const ONGLETS: Definition[] = [
++  { id: 'accueil', titre: 'Accueil', icone: 'accueil', actif: true },
++  { id: 'conception', titre: 'Conception', icone: 'conception', actif: false },
++  { id: 'plan', titre: 'Plan', icone: 'plan', actif: true },
++  { id: 'lot', titre: 'Lot en cours', icone: 'lot', actif: true },
++  { id: 'architecture', titre: 'Architecture', icone: 'architecture', actif: false },
++  { id: 'livraison', titre: 'Livraison', icone: 'livraison', actif: false },
++  { id: 'documents', titre: 'Documents', icone: 'documents', actif: false },
++];
++
++interface Props {
++  courant: IdOnglet;
++  onChoisir: (id: IdOnglet) => void;
++  /** Compteur par onglet, seulement quand le serveur fournit la valeur. */
++  compteurs?: Partial<Record<IdOnglet, number>>;
++  /** Onglets avec une pastille (une attente existe). */
++  pastilles?: Partial<Record<IdOnglet, boolean>>;
++}
++
++export function Onglets({ courant, onChoisir, compteurs = {}, pastilles = {} }: Props) {
++  return (
++    <nav
++      aria-label="Onglets"
++      className="flex flex-wrap gap-0.5 border-b bg-white px-5"
++      style={{ borderColor: '#E6E1D6' }}
++    >
++      {ONGLETS.map((o) => {
++        const actif = o.id === courant;
++        const n = compteurs[o.id];
++        return (
++          <button
++            key={o.id}
++            type="button"
++            disabled={!o.actif}
++            aria-current={actif ? 'page' : undefined}
++            onClick={() => o.actif && onChoisir(o.id)}
++            className="flex items-center gap-2 bg-transparent text-sm"
++            style={{
++              padding: '13px 14px 11px',
++              fontFamily: 'inherit',
++              border: 'none',
++              borderBottom: `3px solid ${actif ? '#C9962E' : 'transparent'}`,
++              color: actif ? '#1E2A44' : '#555D6B',
++              fontWeight: actif ? 600 : 500,
++              opacity: o.actif ? 1 : 0.45,
++              cursor: o.actif ? 'pointer' : 'not-allowed',
++            }}
++          >
++            <Icone nom={o.icone} />
++            {o.titre}
++            {n !== undefined && (
++              <span
++                style={{ padding: '0 7px', borderRadius: 9, background: '#FDF0E1', color: '#9A4A0B', fontSize: 12, fontWeight: 700 }}
++              >
++                {n}
++              </span>
++            )}
++            {pastilles[o.id] && (
++              <span
++                role="img"
++                aria-label="attente"
++                style={{ width: 8, height: 8, borderRadius: 4, background: '#B45309', display: 'inline-block' }}
++              />
++            )}
++          </button>
++        );
++      })}
++    </nav>
++  );
++}
+diff --git a/src/web/src/composants/ZoneVide.tsx b/src/web/src/composants/ZoneVide.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..a2e13a4c4d50f9604e0a17d846c8ddef1e69f244
+--- /dev/null
++++ b/src/web/src/composants/ZoneVide.tsx
+@@ -0,0 +1,9 @@
++/** Zone vide d'un onglet : dit dans quel lot son contenu sera construit. */
++export function ZoneVide({ titre, lot }: { titre: string; lot: string }) {
++  return (
++    <section className="carte" aria-label={titre}>
++      <h2 className="m-0 text-[17px] font-semibold text-encre">{titre}</h2>
++      <p className="m-0 text-sm text-[#555D6B]">Cette page sera construite en {lot}.</p>
++    </section>
++  );
++}
+diff --git a/tests/e2e/accueil.spec.ts b/tests/e2e/accueil.spec.ts
+index 5d60fe113aa60bb68fc5091bf38a55fa9925b92c..fc8e04cdd0136eb1f6626e70470ec0ae07d39471 100644
+--- a/tests/e2e/accueil.spec.ts
++++ b/tests/e2e/accueil.spec.ts
+@@ -1,6 +1,12 @@
+ import { expect, test } from '@playwright/test';
+ 
+-test('connexion puis état du serveur', async ({ page }) => {
++async function seConnecter(page: import('@playwright/test').Page) {
++  await page.goto('/');
++  await page.getByLabel('Mot de passe').fill('mot-de-passe-e2e');
++  await page.getByRole('button', { name: 'Se connecter' }).click();
++}
++
++test('connexion puis cadre de l\'interface', async ({ page }) => {
+   await page.goto('/');
+   await expect(page.getByRole('heading', { name: 'Nestor' })).toBeVisible();
+ 
+@@ -10,10 +16,35 @@ test('connexion puis état du serveur', async ({ page }) => {
+ 
+   await page.getByLabel('Mot de passe').fill('mot-de-passe-e2e');
+   await page.getByRole('button', { name: 'Se connecter' }).click();
+-  await expect(page.getByText('Serveur : en marche')).toBeVisible();
+ 
++  // Barre du haut
++  await expect(page.getByRole('heading', { name: 'Nestor' })).toBeVisible();
++  await expect(page.getByText('ton majordome de dev')).toBeVisible();
++  await expect(page.getByLabel('Projet')).toBeVisible();
++  await expect(page.getByLabel('Recherche globale')).toBeDisabled();
++  await expect(page.getByText('Je suis au repos')).toBeVisible();
++  await expect(page.getByRole('button', { name: /À faire pour moi/ })).toBeVisible();
++
++  // Après rechargement, la session est gardée.
+   await page.reload();
+-  await expect(page.getByText('Serveur : en marche')).toBeVisible();
++  await expect(page.getByText('Je suis au repos')).toBeVisible();
++});
++
++test('onglets : trois cliquables, quatre grisés, zones vides, colonne de widgets', async ({ page }) => {
++  await seConnecter(page);
++  const nav = page.getByRole('navigation', { name: 'Onglets' });
++  await expect(nav.getByRole('button')).toHaveText([/Accueil/, /Conception/, /Plan/, /Lot en cours/, /Architecture/, /Livraison/, /Documents/]);
++
++  await expect(page.getByText('construite en L1-07b')).toBeVisible();
++  await nav.getByRole('button', { name: 'Plan' }).click();
++  await expect(page.getByText('construite en L1-07d')).toBeVisible();
++  await nav.getByRole('button', { name: /Lot en cours/ }).click();
++  await expect(page.getByText('construite en L1-07b')).toBeVisible();
++
++  for (const nom of ['Conception', 'Architecture', 'Livraison', 'Documents']) {
++    await expect(nav.getByRole('button', { name: nom })).toBeDisabled();
++  }
++  await expect(page.getByRole('complementary', { name: 'Widgets' })).toBeVisible();
+ });
+ 
+ test('la web app est installable (manifeste et service worker)', async ({ page, request }) => {

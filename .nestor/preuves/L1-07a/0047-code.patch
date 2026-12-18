@@ -1,0 +1,75 @@
+--- a/src/server/lots/machine.ts
++++ b/src/server/lots/machine.ts
+@@ -20,3 +20,3 @@
+ import { Executeur } from '../moteur/commandes.js';
+-import type { Passage, Tache } from '../moteur/file.js';
++import type { FileTaches, Passage, Tache } from '../moteur/file.js';
+ import type { DefinitionMachine } from '../moteur/machine.js';
+@@ -914,3 +914,14 @@
+   };
+   return Object.fromEntries(TYPES_ETAPES_LOT.map((t) => [t, inerte])) as Record<(typeof TYPES_ETAPES_LOT)[number], Gestionnaire>;
+ }
++
++/** Annulation d'un lot : sa tâche en attente de David est terminée (elle ne compte plus dans « À faire pour moi »). Rend son numéro. */
++export function terminerAttenteLot(file: FileTaches, projet: string, lot: string): number | undefined {
++  const tache = file.liste(1000).find((t) => {
++    const e = t.entree as { projet?: string; lot?: string } | null;
++    return t.machine === NOM_MACHINE_LOT && t.etat === 'attente' && e?.projet === projet && e?.lot === lot;
++  });
++  if (!tache) return undefined;
++  file.terminerAttente(tache.id, `Lot ${projet}/${lot} annulé`);
++  return tache.id;
++}
+--- a/tests/unit/machine-lot.test.ts
++++ b/tests/unit/machine-lot.test.ts
+@@ -9,3 +9,3 @@
+ import type { DemandeIA, FournisseurIA, ReponseIA } from '../../src/server/ia/types.js';
+-import { gestionnairesLot, lireDonneesLot, MACHINE_LOT, type LigneChecklist } from '../../src/server/lots/machine.js';
++import { gestionnairesLot, lireDonneesLot, MACHINE_LOT, terminerAttenteLot, type LigneChecklist } from '../../src/server/lots/machine.js';
+ import { FileTaches, type Tache } from '../../src/server/moteur/file.js';
+@@ -485,3 +485,20 @@
+     e.fermer();
+   });
++
++  it('annulation : la tâche en attente du lot est terminée, une annulation sans attente ne change rien', async () => {
++    const e = preparerEssai();
++    const id = e.lancer();
++    e.ia.pousser(PLAN);
++    let t = await e.avancer(id);
++    expect(t).toMatchObject({ etat: 'attente', etape: 'valider-plan' });
++    expect(terminerAttenteLot(e.file, 'essai', 'L-99')).toBeUndefined();
++    expect(e.file.lire(id)!.etat).toBe('attente');
++    expect(terminerAttenteLot(e.file, 'essai', 'L-01')).toBe(id);
++    t = e.file.lire(id)!;
++    expect(t).toMatchObject({ etat: 'finie', issue: 'echec' });
++    expect(e.file.liste().filter((x) => x.etat === 'attente')).toEqual([]);
++    expect(e.file.passageOuvert(id)).toBeUndefined();
++    expect(terminerAttenteLot(e.file, 'essai', 'L-01')).toBeUndefined();
++    e.fermer();
++  });
+ });
+diff --git a/src/server/moteur/file.ts b/src/server/moteur/file.ts
+index b5130785ec5d0bbaae6fb775cb1357a68fd39cb5..055542dfeebc7601df116eb00d6c42a050930227 100644
+--- a/src/server/moteur/file.ts
++++ b/src/server/moteur/file.ts
+@@ -242,6 +242,20 @@ export class FileTaches {
+     this.signaler('tache-changee', tacheId);
+   }
+ 
++  /**
++   * Annulation : une tâche en attente de David est terminée en échec, son passage ouvert fermé.
++   * Rend false (rien ne change) si la tâche n'est pas en attente.
++   */
++  terminerAttente(tacheId: number, erreur: string): boolean {
++    return this.transaction(() => {
++      const t = this.lire(tacheId);
++      const p = this.passageOuvert(tacheId);
++      if (!t || t.etat !== 'attente' || !p) return false;
++      this.fermerPassage(p.id, 'annule', { annule: true }, { fin: 'echec', erreur });
++      return true;
++    });
++  }
++
+   /**
+    * Au démarrage : chaque étape « en-cours » a été interrompue par l'arrêt de Nestor.
+    * Son passage est fermé « interrompue » et la tâche revient en file sur la même étape,

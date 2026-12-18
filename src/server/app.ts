@@ -4,10 +4,13 @@ import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { secureHeaders } from 'hono/secure-headers';
 import { serveStatic } from '@hono/node-server/serve-static';
+import { routesFlux } from './api/flux.js';
+import { routesLecture } from './api/lecture.js';
 import { lireConfig } from './config.js';
 import { Etat } from './etat.js';
 import type { Journal } from './journal.js';
 import { verifierMotDePasse } from './motdepasse.js';
+import { FileTaches } from './moteur/file.js';
 
 const COOKIE = 'nestor_session';
 const PORT_DEFAUT = 4317;
@@ -27,10 +30,13 @@ export type OptionsApp = {
   journal: Journal;
   /** Nom du cookie de session (nomCookie(port)) ; nestor_session par défaut. */
   cookie?: string;
+  /** File des tâches du serveur ; absente : une connexion de lecture propre à l'application. */
+  file?: FileTaches;
 };
 
-export function creerApp({ donnees, dossierWeb, version, journal, cookie = COOKIE }: OptionsApp) {
+export function creerApp({ donnees, dossierWeb, version, journal, cookie = COOKIE, file }: OptionsApp) {
   const etat = new Etat(donnees);
+  const fileLecture = file ?? new FileTaches(donnees);
   const demarreLe = new Date();
   // Nestor n'écoute que sur 127.0.0.1 (tailscale serve est en local) : un seul compteur global suffit.
   let echecs = 0;
@@ -91,16 +97,37 @@ export function creerApp({ donnees, dossierWeb, version, journal, cookie = COOKI
     await suite();
   });
 
-  app.get('/api/etat', (c) =>
-    c.json({
-      nom: 'Nestor',
-      version,
-      enMarche: true,
-      demarreLe: demarreLe.toISOString(),
-      dureeSecondes: Math.round((Date.now() - demarreLe.getTime()) / 1000),
-      node: process.version,
-      plateforme: `${process.platform} ${process.arch}`,
-      donnees,
+  // API de lecture : projets, lots, attentes, état de Nestor.
+  app.route(
+    '/api',
+    routesLecture({
+      file: fileLecture,
+      config: () => lireConfig(donnees),
+      systeme: () => ({
+        nom: 'Nestor',
+        version,
+        enMarche: true,
+        demarreLe: demarreLe.toISOString(),
+        dureeSecondes: Math.round((Date.now() - demarreLe.getTime()) / 1000),
+        node: process.version,
+        plateforme: `${process.platform} ${process.arch}`,
+        donnees,
+      }),
+    }),
+  );
+
+  // Flux des changements (SSE) : l'interface relit ce qui a changé.
+  app.route(
+    '/api',
+    routesFlux({
+      bus: fileLecture.bus,
+      resoudre: (id) => {
+        const e = fileLecture.lire(id)?.entree as { projet?: unknown; lot?: unknown } | null | undefined;
+        return {
+          projet: typeof e?.projet === 'string' ? e.projet : undefined,
+          lot: typeof e?.lot === 'string' ? e.lot : undefined,
+        };
+      },
     }),
   );
 
@@ -114,5 +141,11 @@ export function creerApp({ donnees, dossierWeb, version, journal, cookie = COOKI
     return c.html(fs.readFileSync(index, 'utf8'));
   });
 
-  return { app, fermer: () => etat.fermer() };
+  return {
+    app,
+    fermer: () => {
+      etat.fermer();
+      if (!file) fileLecture.fermer();
+    },
+  };
 }

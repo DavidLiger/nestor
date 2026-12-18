@@ -1,0 +1,115 @@
+specification:
+  objectif: Poser le cadre commun de l'interface de Nestor (barre du haut, onglets, colonne de widgets, mascotte, style), repris de la page Accueil de la maquette 1797592619-45e4 et alimenté en direct par le serveur (API de lecture Hono et flux SSE, y compris les changements faits par un autre processus). Ajouter le lanceur essai-projet.cmd pour mettre un projet dans l'instance d'essai.
+  criteres:
+    - "API de lecture, derrière la connexion existante (sans session : réponse 401) et en lecture seule (GET seulement) : GET /api/projets rend les projets suivis (identifiant, nom) ; GET /api/projets/:id/lots rend les lots du projet avec leur état lu dans modules.yaml et, pour un lot mené, l'étape en cours de sa tâche du moteur ; GET /api/attentes rend les tâches du moteur en état attente avec projet, lot et étape ; GET /api/etat rend ce que fait le travailleur (projet, lot, étape, tâche n et total si connus) ou au repos."
+    - Un projet inconnu sur /api/projets/:id/lots rend 404 avec un message en français. Aucun mot de passe, jeton ni clé n'apparaît dans les réponses.
+    - GET /api/flux est un flux SSE (text/event-stream), derrière la connexion. Il envoie un événement à chaque changement de tâche (création, changement d'état) et à chaque passage du moteur, avec son type et le projet et le lot concernés. Il envoie aussi un battement régulier. Il libère son abonnement quand le client se déconnecte.
+    - "Le flux signale aussi les changements faits par un autre processus (ligne de commande : lot lancer, lot decider, lot annuler, npm run projet) : le serveur relit l'état des tâches dans nestor.db chaque seconde, comme le moteur, et émet un événement quand une tâche apparaît, change d'état ou d'étape, ou disparaît. La relecture ne tourne que tant qu'au moins un client est abonné au flux, et s'arrête quand le dernier se déconnecte."
+    - "Annuler un lot (lot annuler, et l'annulation passée par npm run projet) termine aussi la tâche du moteur en attente de ce lot : après l'annulation, GET /api/attentes ne la rend plus et le compteur « À faire pour moi » revient à 0. Une annulation sans tâche en attente ne change rien d'autre."
+    - "Le cœur reste générique : le bus d'événements, la relecture des tâches et l'API ne contiennent rien de propre à un projet, à une stack ou à un outil."
+    - "Barre du haut, conforme à la maquette, fond marine #1E2A44 : mascotte et « Nestor » avec « ton majordome de dev » ; sélecteur « Projet » avec « Tous les projets » et les projets réels ; recherche globale affichée inactive (champ désactivé, Ctrl K grisé) ; état de Nestor à la première personne ; bouton laiton « À faire pour moi » avec le compteur des attentes."
+    - "L'état de Nestor s'écrit à la première personne : « Je planifie <lot> », « Je code <lot> · tâche n/total » (n/total seulement s'ils sont connus), « Je rédige la fiche de <lot> », « Je suis au repos » (pastille verte quand Nestor travaille, grise au repos)."
+    - "Barre d'onglets, chacun avec son icône SVG de la maquette, dans l'ordre Accueil · Conception · Plan · Lot en cours · Architecture · Livraison · Documents. Accueil, Plan et Lot en cours sont cliquables : l'onglet actif est souligné en laiton, et chacun affiche une zone vide qui nomme le lot qui la construira (Accueil et Lot en cours : L1-07b ; Plan : L1-07d). Conception, Architecture, Livraison et Documents sont grisés et inactifs. Un onglet n'affiche son compteur que si le serveur fournit la valeur (Lot en cours : pastille quand une attente existe) ; aucun chiffre d'exemple."
+    - Une colonne de widgets à droite (aside, flex 1 1 320px, max 400 px) existe et reste vide. Le contenu principal suit la maquette (main max 1360 px, flex-wrap, gap 24 px). Sur un écran étroit, les colonnes s'empilent.
+    - "Mascotte : robot majordome (antenne, nœud papillon, monocle) en SVG dans un composant React, d'après le dessin de la page jointe, avec un aria-label."
+    - "Style : marine #1E2A44, laiton #C9962E, fond crème #F7F5F0, texte #1C1F26, cartes blanches arrondies à 16 px. Titres en Space Grotesk, texte en Inter, code en JetBrains Mono, fournis par des paquets npm @fontsource et servis par le serveur local, avec repli sur les polices du système. Aucune requête vers Internet (pas de Google Fonts)."
+    - "Mises à jour en direct : à chaque événement du flux, l'interface relit ce qui a changé (état, attentes, projets, lots) sans recharger la page. Si le flux est coupé, elle se reconnecte."
+    - "Les exemples de la maquette (JV-04, L1-07b, chiffres) ne sont pas repris : seules les vraies données s'affichent. Tous les textes sont en français."
+    - "scripts/windows/essai-projet.cmd <lot> <arguments> : se place par pushd dans D:\\dev\\nestor\\donnees\\worktrees\\nestor\\<lot> ; règle les données d'essai (D:\\dev\\nestor\\essai) sous setlocal, sans variable globale ; lance call npm run projet -- <arguments sans le lot> ; revient par popd et rend le code de sortie de npm. Il affiche une aide si le lot manque ou si le dossier du lot n'existe pas."
+    - essai-projet.cmd est en CRLF et sans accent. Il utilise pushd / popd, met call devant npm et place les redirections en tête de ligne.
+    - "Les tests Vitest passent : API de lecture ; flux SSE (événement à un changement de tâche dans le même processus, et événement reçu quand une tâche est créée ou change d'état par une autre connexion à la base) ; annulation d'un lot qui termine sa tâche en attente. Ils travaillent dans un dossier temporaire, sous le garde-fou des données. Le test e2e d'accueil suit le nouveau cadre et passe."
+fichiers:
+  - src/server/evenements.ts
+  - src/server/moteur/file.ts
+  - src/server/moteur/moteur.ts
+  - src/server/lots/machine.ts
+  - src/server/api/lecture.ts
+  - src/server/api/flux.ts
+  - src/server/app.ts
+  - package.json
+  - src/web/src/main.tsx
+  - src/web/src/index.css
+  - src/web/src/App.tsx
+  - src/web/src/donnees.ts
+  - src/web/src/composants/Mascotte.tsx
+  - src/web/src/composants/Icones.tsx
+  - src/web/src/composants/BarreHaut.tsx
+  - src/web/src/composants/Onglets.tsx
+  - src/web/src/composants/ZoneVide.tsx
+  - src/web/src/composants/ColonneWidgets.tsx
+  - scripts/windows/essai-projet.cmd
+tests:
+  - tests/unit/api-lecture.test.ts
+  - tests/unit/flux-sse.test.ts
+  - tests/unit/machine-lot.test.ts
+  - tests/e2e/accueil.spec.ts
+dependances:
+  - "@fontsource/inter ^5 : police Inter du texte servie localement, sans appel à Google Fonts."
+  - "@fontsource/space-grotesk ^5 : police Space Grotesk des titres servie localement."
+  - "@fontsource/jetbrains-mono ^5 : police JetBrains Mono du code servie localement."
+taches:
+  - titre: "Bus d'événements du serveur, émis par la file des tâches et par le moteur à chaque passage, et relecture des tâches dans nestor.db chaque seconde pour les changements faits par un autre processus"
+    fichiers:
+      - src/server/evenements.ts
+      - src/server/moteur/file.ts
+      - src/server/moteur/moteur.ts
+  - titre: Annulation d'un lot qui termine sa tâche du moteur en attente, et son test
+    fichiers:
+      - src/server/lots/machine.ts
+      - src/server/moteur/file.ts
+      - tests/unit/machine-lot.test.ts
+  - titre: API de lecture (projets, lots, attentes, état de Nestor) derrière la connexion, et ses tests
+    fichiers:
+      - src/server/api/lecture.ts
+      - src/server/app.ts
+      - tests/unit/api-lecture.test.ts
+  - titre: "Flux SSE des changements (même processus et autre connexion à la base), et ses tests"
+    fichiers:
+      - src/server/api/flux.ts
+      - src/server/app.ts
+      - tests/unit/flux-sse.test.ts
+  - titre: Polices locales et style de la maquette (couleurs, polices, cartes)
+    fichiers:
+      - package.json
+      - src/web/src/main.tsx
+      - src/web/src/index.css
+  - titre: Client de données de l'interface (lecture de l'API, abonnement au flux, reconnexion)
+    fichiers:
+      - src/web/src/donnees.ts
+  - titre: Mascotte et icônes des onglets en SVG
+    fichiers:
+      - src/web/src/composants/Mascotte.tsx
+      - src/web/src/composants/Icones.tsx
+  - titre: "Cadre de l'interface : barre du haut, onglets, zones vides, colonne de widgets, mise en page PC et téléphone ; test e2e mis à jour"
+    fichiers:
+      - src/web/src/App.tsx
+      - src/web/src/composants/BarreHaut.tsx
+      - src/web/src/composants/Onglets.tsx
+      - src/web/src/composants/ZoneVide.tsx
+      - src/web/src/composants/ColonneWidgets.tsx
+      - tests/e2e/accueil.spec.ts
+  - titre: Lanceur essai-projet.cmd
+    fichiers:
+      - scripts/windows/essai-projet.cmd
+checklist:
+  - preparation: L'instance en service reste telle quelle. Ouvrir une invite de commandes dans D:\dev\nestor\donnees\worktrees\nestor\L1-07a.
+    manipulation: Taper scripts\windows\instance-essai.cmd L1-07a puis Entrée. Ouvrir un seul navigateur sur le PC à l'adresse http://localhost:4319 et se connecter.
+    attendu: "La page s'affiche sur fond crème. Barre du haut marine : mascotte (robot à nœud papillon et monocle), « Nestor » et « ton majordome de dev », sélecteur « Projet » sur « Tous les projets », recherche grisée avec « Ctrl K » grisé, état « Je suis au repos » avec une pastille grise, bouton laiton « À faire pour moi » avec le compteur 0. Les polices ressemblent à la maquette et l'onglet Réseau des outils du navigateur ne montre aucune requête vers fonts.googleapis.com."
+  - preparation: Page de l'instance d'essai ouverte sur le PC.
+    manipulation: Regarder la barre d'onglets, puis cliquer tour à tour sur Accueil, Plan, Lot en cours, Conception, Architecture, Livraison et Documents.
+    attendu: Les 7 onglets portent chacun leur icône, dans l'ordre Accueil · Conception · Plan · Lot en cours · Architecture · Livraison · Documents. Accueil affiche une zone vide « construite en L1-07b », Lot en cours aussi, Plan affiche « construite en L1-07d ». L'onglet actif est souligné en laiton. Conception, Architecture, Livraison et Documents sont grisés et le clic ne fait rien. Une colonne de widgets vide est visible à droite du contenu.
+  - preparation: Page de l'instance d'essai ouverte sur le PC. Ouvrir une seconde invite de commandes dans le dossier du lot.
+    manipulation: Taper scripts\windows\essai-projet.cmd L1-07a ajouter bac-a-sable --dossier D:\dev\nestor\projets\bac-a-sable puis Entrée, sans toucher au navigateur.
+    attendu: La console confirme l'ajout du bac à sable. Dans le navigateur, sans recharger, le sélecteur « Projet » propose « Bac à sable » en plus de « Tous les projets ».
+  - preparation: Bac à sable ajouté à l'instance d'essai, page ouverte sur le PC.
+    manipulation: Dans la seconde invite, taper scripts\windows\essai-projet.cmd L1-07a lancer bac-a-sable BAS-01 puis Entrée (même syntaxe que npm run projet), et regarder la barre du haut sans recharger.
+    attendu: Sans rechargement, l'état passe de « Je suis au repos » à « Je planifie BAS-01 », avec une pastille verte. Quand le plan attend la validation, le compteur « À faire pour moi » passe à 1, la pastille de l'onglet Lot en cours apparaît, et l'état revient à « Je suis au repos ».
+  - preparation: BAS-01 en attente de validation de son plan. Fermer le navigateur du PC (un seul navigateur par essai). Tailscale est connecté sur le téléphone Android.
+    manipulation: Sur le téléphone, ouvrir https://desktop-0l02o67.tail2ae135.ts.net:8443 et se connecter, puis faire défiler la page.
+    attendu: La même page s'affiche. La barre du haut passe sur plusieurs lignes, les onglets restent accessibles, et la zone principale puis la colonne de widgets sont empilées l'une sous l'autre. Le compteur « À faire pour moi » vaut 1.
+  - preparation: Page ouverte sur le téléphone, BAS-01 en attente.
+    manipulation: Sur le PC, dans la seconde invite, taper scripts\windows\essai-projet.cmd L1-07a annuler bac-a-sable BAS-01 puis Entrée, et regarder le téléphone sans recharger.
+    attendu: La console confirme l'annulation de BAS-01. Sur le téléphone, sans rechargement, le compteur « À faire pour moi » revient à 0, la pastille de Lot en cours disparaît et l'état affiche « Je suis au repos ».
+  - preparation: Essais terminés.
+    manipulation: Fermer le navigateur du téléphone, puis dans la seconde invite taper scripts\windows\instance-essai.cmd arreter puis Entrée.
+    attendu: "L'instance d'essai s'arrête. L'instance en service n'a pas été touchée : son interface et ses données sont inchangées."

@@ -1,45 +1,65 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useDonnees } from './donnees';
+import { BarreHaut } from './composants/BarreHaut';
+import { ColonneWidgets } from './composants/ColonneWidgets';
+import { Mascotte } from './composants/Mascotte';
+import { Onglets, type IdOnglet } from './composants/Onglets';
+import { ZoneVide } from './composants/ZoneVide';
 
-type EtatServeur = {
-  nom: string;
-  version: string;
-  enMarche: boolean;
-  demarreLe: string;
-  dureeSecondes: number;
-  node: string;
-  plateforme: string;
-  donnees: string;
+const ZONES: Partial<Record<IdOnglet, { titre: string; lot: string }>> = {
+  accueil: { titre: 'Accueil', lot: 'L1-07b' },
+  plan: { titre: 'Plan', lot: 'L1-07d' },
+  lot: { titre: 'Lot en cours', lot: 'L1-07b' },
 };
 
-function duree(secondes: number): string {
-  const j = Math.floor(secondes / 86400);
-  const h = Math.floor((secondes % 86400) / 3600);
-  const m = Math.floor((secondes % 3600) / 60);
-  return j ? `${j} j ${h} h` : h ? `${h} h ${m} min` : `${m} min ${secondes % 60} s`;
+/** Cadre de l'interface, affiché une fois connecté. */
+function Cadre({ onDeconnexion }: { onDeconnexion: () => void }) {
+  const donnees = useDonnees();
+  const [onglet, setOnglet] = useState<IdOnglet>('accueil');
+  const [projet, setProjet] = useState('tous');
+  const zone = ZONES[onglet] ?? ZONES.accueil!;
+
+  useEffect(() => {
+    if (donnees.nonConnecte) onDeconnexion();
+  }, [donnees.nonConnecte, onDeconnexion]);
+
+  // Projet choisi disparu : retour à « Tous les projets ».
+  const projetValide = projet === 'tous' || donnees.projets.some((p) => p.id === projet) ? projet : 'tous';
+
+  return (
+    <div className="flex min-h-dvh flex-col">
+      <BarreHaut donnees={donnees} projet={projetValide} onProjet={setProjet} onDeconnexion={onDeconnexion} />
+      <Onglets courant={onglet} onChoisir={setOnglet} pastilles={{ lot: donnees.attentes.length > 0 }} />
+      <main
+        className="mx-auto box-border flex w-full flex-wrap items-start"
+        style={{ maxWidth: 1360, padding: '28px 24px', gap: 24 }}
+      >
+        <div className="flex min-w-0 flex-col" style={{ flex: '999 1 640px', gap: 22 }}>
+          <ZoneVide titre={zone.titre} lot={zone.lot} />
+        </div>
+        <ColonneWidgets />
+      </main>
+    </div>
+  );
 }
 
 export function App() {
-  const [etat, setEtat] = useState<EtatServeur | null>(null);
   const [connecte, setConnecte] = useState<boolean | null>(null);
   const [motDePasse, setMotDePasse] = useState('');
   const [erreur, setErreur] = useState('');
 
-  const charger = useCallback(async () => {
+  const verifier = useCallback(async () => {
     try {
-      const rep = await fetch('/api/etat');
-      if (rep.status === 401) return setConnecte(false);
-      setEtat(await rep.json());
-      setConnecte(true);
+      const rep = await fetch('/api/projets');
+      setConnecte(rep.status !== 401);
     } catch {
       setErreur('Serveur Nestor injoignable.');
     }
   }, []);
 
   useEffect(() => {
-    charger();
-    const minuterie = setInterval(() => connecte && charger(), 10_000);
-    return () => clearInterval(minuterie);
-  }, [charger, connecte]);
+    void verifier();
+  }, [verifier]);
 
   async function seConnecter(e: FormEvent) {
     e.preventDefault();
@@ -54,29 +74,26 @@ export function App() {
       return setErreur(corps.erreur ?? 'Connexion refusée.');
     }
     setMotDePasse('');
-    await charger();
+    await verifier();
   }
 
-  async function seDeconnecter() {
+  const seDeconnecter = useCallback(async () => {
     await fetch('/api/deconnexion', { method: 'POST' });
-    setEtat(null);
     setConnecte(false);
-  }
+  }, []);
+
+  if (connecte) return <Cadre onDeconnexion={seDeconnecter} />;
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-6 p-6">
-      <header className="flex items-center justify-between">
-        <h1 className="text-3xl font-semibold tracking-tight">Nestor</h1>
-        {connecte && (
-          <button onClick={seDeconnecter} className="rounded-md border border-slate-600 px-3 py-1 text-sm">
-            Se déconnecter
-          </button>
-        )}
+      <header className="flex items-center gap-3">
+        <Mascotte taille={48} />
+        <h1 className="m-0 text-3xl font-semibold tracking-tight">Nestor</h1>
       </header>
 
       {connecte === false && (
-        <form onSubmit={seConnecter} className="flex flex-col gap-3 rounded-xl bg-slate-800 p-5">
-          <label htmlFor="mdp" className="text-sm text-slate-300">
+        <form onSubmit={seConnecter} className="carte">
+          <label htmlFor="mdp" className="text-sm" style={{ color: '#555D6B' }}>
             Mot de passe
           </label>
           <input
@@ -85,41 +102,23 @@ export function App() {
             autoComplete="current-password"
             value={motDePasse}
             onChange={(e) => setMotDePasse(e.target.value)}
-            className="rounded-md bg-slate-900 px-3 py-2 outline-none ring-1 ring-slate-600 focus:ring-sky-500"
+            className="rounded-md px-3 py-2 outline-none"
+            style={{ border: '1px solid #D6CFBF', background: '#FBFAF6' }}
           />
-          <button type="submit" className="rounded-md bg-sky-600 px-3 py-2 font-medium">
+          <button
+            type="submit"
+            className="rounded-md px-3 py-2 font-medium"
+            style={{ background: '#C9962E', color: '#1C1F26', border: 'none' }}
+          >
             Se connecter
           </button>
         </form>
       )}
 
       {erreur && (
-        <p role="alert" className="rounded-md bg-red-900/60 px-3 py-2 text-sm">
+        <p role="alert" className="rounded-md px-3 py-2 text-sm" style={{ background: '#FDECEA', color: '#B42318' }}>
           {erreur}
         </p>
-      )}
-
-      {connecte && etat && (
-        <section className="rounded-xl bg-slate-800 p-5">
-          <p className="mb-3 flex items-center gap-2 font-medium">
-            <span className="inline-block h-3 w-3 rounded-full bg-emerald-400" />
-            Serveur : en marche
-          </p>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-            <dt className="text-slate-400">Version</dt>
-            <dd>{etat.version}</dd>
-            <dt className="text-slate-400">Démarré le</dt>
-            <dd>{new Date(etat.demarreLe).toLocaleString('fr-FR')}</dd>
-            <dt className="text-slate-400">Depuis</dt>
-            <dd>{duree(etat.dureeSecondes)}</dd>
-            <dt className="text-slate-400">Node</dt>
-            <dd>{etat.node}</dd>
-            <dt className="text-slate-400">Machine</dt>
-            <dd>{etat.plateforme}</dd>
-            <dt className="text-slate-400">Données</dt>
-            <dd className="break-all">{etat.donnees}</dd>
-          </dl>
-        </section>
       )}
     </main>
   );

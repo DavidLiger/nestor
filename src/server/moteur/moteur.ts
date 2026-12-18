@@ -164,17 +164,20 @@ export class Moteur {
     if (!machine || !def) {
       this.file.abandonner(t.id, `Étape inconnue : ${t.machine}.${t.etape}`);
       this.journal('ERREUR', `Moteur : tâche ${t.id} abandonnée, étape inconnue ${t.machine}.${t.etape}`);
+      this.signaler(t, 'abandon');
       return true;
     }
 
     if (def.type === 'fin') {
       this.file.finir(t.id, t.etape, (def as EtapeFin).issue);
       this.journal('INFO', `Moteur : tâche ${t.id} finie (${(def as EtapeFin).issue})`);
+      this.signaler(t, (def as EtapeFin).issue);
       return true;
     }
     if (def.type === 'attente') {
       this.file.ouvrirPassage(t.id, t.etape, 'attente', 'attente');
       this.journal('INFO', `Moteur : tâche ${t.id} en attente de David (« ${t.etape} »)`);
+      this.signaler(t, 'attente');
       return true;
     }
 
@@ -202,6 +205,12 @@ export class Moteur {
       this.file.fermerPassage(passage, r.issue, r.sortie, { fin: 'echec', erreur }, r.contexte);
     }
     this.journal('INFO', `Moteur : tâche ${t.id}, étape « ${t.etape} » finie (${r.issue})${suivante ? ` → « ${suivante} »` : ' → tâche en échec'}`);
+    this.signaler(t, r.issue);
     return true;
+  }
+
+  /** Signale un passage du moteur sur le bus (étape, issue). */
+  private signaler(t: Tache, issue: string): void {
+    this.file.bus.emettre({ type: 'passage', tacheId: t.id, machine: t.machine, etape: t.etape, issue });
   }
 }
