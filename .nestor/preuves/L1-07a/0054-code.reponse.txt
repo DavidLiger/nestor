@@ -1,0 +1,137 @@
+<<<NESTOR FICHIER package.json>>>
+{
+  "name": "nestor",
+  "version": "0.1.0",
+  "description": "Nestor — assistant de développement local (serveur Node + web app)",
+  "scripts": {
+    "dev": "concurrently -k -n serveur,web \"tsx watch src/server/index.ts\" \"vite\"",
+    "build": "tsc -p tsconfig.server.json && tsc -p src/web/tsconfig.json && vite build",
+    "start": "node --disable-warning=ExperimentalWarning dist/server/index.js",
+    "mot-de-passe": "node dist/server/cli/definir-mot-de-passe.js",
+    "ia:essai": "node --disable-warning=ExperimentalWarning dist/server/cli/essai-ia.js",
+    "moteur:demo": "node --disable-warning=ExperimentalWarning dist/server/cli/moteur-demo.js",
+    "projet": "node --disable-warning=ExperimentalWarning dist/server/cli/projet.js",
+    "test": "vitest run",
+    "test:e2e": "node scripts/playwright.mjs test",
+    "verifier": "tsc -p tsconfig.json",
+    "navigateurs": "node scripts/playwright.mjs install chromium"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DavidLiger/nestor.git"
+  },
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/DavidLiger/nestor/issues"
+  },
+  "homepage": "https://github.com/DavidLiger/nestor#readme",
+  "dependencies": {
+    "@fontsource/inter": "^5.0.0",
+    "@fontsource/jetbrains-mono": "^5.0.0",
+    "@fontsource/space-grotesk": "^5.0.0",
+    "@hono/node-server": "^2.1.13",
+    "hono": "^5.0.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2"
+  },
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  }
+}
+<<<NESTOR FIN>>>
+
+<<<NESTOR FICHIER src/web/src/main.tsx>>>
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+// Polices servies par le serveur local (paquets npm), aucune requête vers Internet.
+import '@fontsource/inter/400.css';
+import '@fontsource/inter/500.css';
+import '@fontsource/inter/600.css';
+import '@fontsource/inter/700.css';
+import '@fontsource/space-grotesk/500.css';
+import '@fontsource/space-grotesk/600.css';
+import '@fontsource/space-grotesk/700.css';
+import '@fontsource/jetbrains-mono/400.css';
+import '@fontsource/jetbrains-mono/500.css';
+import { App } from './App';
+import './index.css';
+
+createRoot(document.getElementById('racine')!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);
+<<<NESTOR FIN>>>
+
+<<<NESTOR FICHIER src/web/src/index.css>>>
+@import "tailwindcss";
+
+/* Style de la maquette : marine, laiton, fond crème ; titres Space Grotesk, texte Inter, code JetBrains Mono. */
+@theme {
+  --color-marine: #1E2A44;
+  --color-marine-clair: #2A3858;
+  --color-laiton: #C9962E;
+  --color-creme: #F7F5F0;
+  --color-encre: #1C1F26;
+  --color-bordure: #E6E1D6;
+  --font-titre: 'Space Grotesk', Inter, system-ui, sans-serif;
+  --font-texte: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-code: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+  --radius-carte: 16px;
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    background: #F7F5F0;
+    color: #1C1F26;
+    font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: 'Space Grotesk', Inter, system-ui, sans-serif;
+    letter-spacing: -0.01em;
+  }
+
+  code,
+  kbd,
+  pre {
+    font-family: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+  }
+}
+
+/* Carte blanche arrondie de la maquette. */
+.carte {
+  background: #FFFFFF;
+  border: 1px solid #E6E1D6;
+  border-radius: 16px;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 1px 2px rgba(30, 42, 68, 0.05);
+}
+<<<NESTOR FIN>>>

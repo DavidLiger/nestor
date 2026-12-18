@@ -7,7 +7,7 @@ import { schemaConfig } from '../../src/server/config.js';
 import { Etat } from '../../src/server/etat.js';
 import { avecJournal } from '../../src/server/ia/journal-appels.js';
 import type { DemandeIA, FournisseurIA, ReponseIA } from '../../src/server/ia/types.js';
-import { gestionnairesLot, lireDonneesLot, MACHINE_LOT, type LigneChecklist } from '../../src/server/lots/machine.js';
+import { gestionnairesLot, lireDonneesLot, MACHINE_LOT, terminerAttenteLot, type LigneChecklist } from '../../src/server/lots/machine.js';
 import { FileTaches, type Tache } from '../../src/server/moteur/file.js';
 import { Moteur } from '../../src/server/moteur/moteur.js';
 import { MARQUEUR } from '../../src/server/patchs/format.js';
@@ -482,6 +482,23 @@ checklist:
     expect(e.ia.demandes[2].consigne).toContain('Fais la tâche 1 sur 2');
     expect(e.ia.demandes[3].consigne).toContain('Fais la tâche 2 sur 2');
     expect(e.ia.demandes[3].consigne).toContain('3| trois'); // tâche 1 visible dans l'extraction
+    e.fermer();
+  });
+
+  it('annulation : la tâche en attente du lot est terminée, une annulation sans attente ne change rien', async () => {
+    const e = preparerEssai();
+    const id = e.lancer();
+    e.ia.pousser(PLAN);
+    let t = await e.avancer(id);
+    expect(t).toMatchObject({ etat: 'attente', etape: 'valider-plan' });
+    expect(terminerAttenteLot(e.file, 'essai', 'L-99')).toBeUndefined();
+    expect(e.file.lire(id)!.etat).toBe('attente');
+    expect(terminerAttenteLot(e.file, 'essai', 'L-01')).toBe(id);
+    t = e.file.lire(id)!;
+    expect(t).toMatchObject({ etat: 'finie', issue: 'echec' });
+    expect(e.file.liste().filter((x) => x.etat === 'attente')).toEqual([]);
+    expect(e.file.passageOuvert(id)).toBeUndefined();
+    expect(terminerAttenteLot(e.file, 'essai', 'L-01')).toBeUndefined();
     e.fermer();
   });
 });

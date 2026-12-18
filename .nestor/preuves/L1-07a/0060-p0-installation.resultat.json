@@ -1,0 +1,19 @@
+{
+  "id": "installation",
+  "statut": "ok",
+  "code": 0,
+  "debut": "2026-12-18T15:55:46.848Z",
+  "dureeMs": 25599,
+  "executable": "C:\\Program Files\\nodejs\\npm.cmd",
+  "args": [
+    "ci",
+    "--no-audit",
+    "--no-fund"
+  ],
+  "dossier": "D:\\dev\\nestor\\donnees\\worktrees\\nestor\\L1-07a",
+  "delaiSecondes": 900,
+  "env": {
+    "NO_COLOR": "1"
+  },
+  "lignesSortie": 3
+}

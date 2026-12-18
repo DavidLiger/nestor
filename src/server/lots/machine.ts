@@ -18,7 +18,7 @@ import type { Etat } from '../etat.js';
 import { ErreurIA, type FournisseurIA, type ReponseIA } from '../ia/types.js';
 import type { Journal } from '../journal.js';
 import { Executeur } from '../moteur/commandes.js';
-import type { Passage, Tache } from '../moteur/file.js';
+import type { FileTaches, Passage, Tache } from '../moteur/file.js';
 import type { DefinitionMachine } from '../moteur/machine.js';
 import type { ContexteEtape, Gestionnaire, ResultatEtape } from '../moteur/moteur.js';
 import { appliquerReponse } from '../patchs/application.js';
@@ -913,4 +913,15 @@ export function gestionnairesLotInertes(): Record<(typeof TYPES_ETAPES_LOT)[numb
     throw new Error("Étape de lot lancée hors du serveur de Nestor : seul le travailleur de Nestor fait avancer les lots");
   };
   return Object.fromEntries(TYPES_ETAPES_LOT.map((t) => [t, inerte])) as Record<(typeof TYPES_ETAPES_LOT)[number], Gestionnaire>;
+}
+
+/** Annulation d'un lot : sa tâche en attente de David est terminée (elle ne compte plus dans « À faire pour moi »). Rend son numéro. */
+export function terminerAttenteLot(file: FileTaches, projet: string, lot: string): number | undefined {
+  const tache = file.liste(1000).find((t) => {
+    const e = t.entree as { projet?: string; lot?: string } | null;
+    return t.machine === NOM_MACHINE_LOT && t.etat === 'attente' && e?.projet === projet && e?.lot === lot;
+  });
+  if (!tache) return undefined;
+  file.terminerAttente(tache.id, `Lot ${projet}/${lot} annulé`);
+  return tache.id;
 }

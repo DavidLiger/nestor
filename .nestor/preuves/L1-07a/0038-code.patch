@@ -1,0 +1,278 @@
+--- a/src/server/moteur/moteur.ts
++++ b/src/server/moteur/moteur.ts
+@@ -165,4 +165,5 @@
+       this.file.abandonner(t.id, `Étape inconnue : ${t.machine}.${t.etape}`);
+       this.journal('ERREUR', `Moteur : tâche ${t.id} abandonnée, étape inconnue ${t.machine}.${t.etape}`);
++      this.signaler(t, 'abandon');
+       return true;
+     }
+@@ -171,4 +172,5 @@
+       this.file.finir(t.id, t.etape, (def as EtapeFin).issue);
+       this.journal('INFO', `Moteur : tâche ${t.id} finie (${(def as EtapeFin).issue})`);
++      this.signaler(t, (def as EtapeFin).issue);
+       return true;
+     }
+@@ -176,4 +178,5 @@
+       this.file.ouvrirPassage(t.id, t.etape, 'attente', 'attente');
+       this.journal('INFO', `Moteur : tâche ${t.id} en attente de David (« ${t.etape} »)`);
++      this.signaler(t, 'attente');
+       return true;
+     }
+@@ -204,4 +207,9 @@
+     this.journal('INFO', `Moteur : tâche ${t.id}, étape « ${t.etape} » finie (${r.issue})${suivante ? ` → « ${suivante} »` : ' → tâche en échec'}`);
++    this.signaler(t, r.issue);
+     return true;
+   }
++
++  /** Signale un passage du moteur sur le bus (étape, issue). */
++  private signaler(t: Tache, issue: string): void {
++    this.file.bus.emettre({ type: 'passage', tacheId: t.id, machine: t.machine, etape: t.etape, issue });
++  }
+ }
+diff --git a/src/server/evenements.ts b/src/server/evenements.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..5cba471745bb807fea40139910bcb09403489327
+--- /dev/null
++++ b/src/server/evenements.ts
+@@ -0,0 +1,113 @@
++/**
++ * Bus d'événements du serveur (générique : ne connaît ni projet, ni stack, ni outil).
++ * Il est alimenté par la file des tâches et par le moteur, et par une relecture régulière
++ * de l'état des tâches pour les changements faits par un autre processus.
++ * La relecture ne tourne que tant qu'au moins un abonné écoute.
++ */
++
++export type TypeEvenement = 'tache-creee' | 'tache-changee' | 'tache-supprimee' | 'passage';
++
++export interface EvenementServeur {
++  type: TypeEvenement;
++  tacheId: number;
++  machine: string;
++  etape: string;
++  etat?: string;
++  issue?: string;
++}
++
++export type Ecouteur = (e: EvenementServeur) => void;
++
++/** Ce qu'il faut savoir d'une tâche pour voir qu'elle a changé. */
++export interface LigneInstantane {
++  id: number;
++  machine: string;
++  etape: string;
++  etat: string;
++  majLe: number;
++}
++
++export class BusEvenements {
++  private readonly ecouteurs = new Set<Ecouteur>();
++  private source: { lire: () => LigneInstantane[]; intervalleMs: number } | undefined;
++  private minuteur: ReturnType<typeof setInterval> | undefined;
++  private connu = new Map<number, LigneInstantane>();
++
++  /** Source de la relecture (lecture de l'état des tâches dans la base partagée). */
++  brancher(lire: () => LigneInstantane[], intervalleMs = 1000): void {
++    this.source = { lire, intervalleMs };
++  }
++
++  get nombreAbonnes(): number {
++    return this.ecouteurs.size;
++  }
++
++  get relectureActive(): boolean {
++    return this.minuteur !== undefined;
++  }
++
++  emettre(e: EvenementServeur): void {
++    for (const f of [...this.ecouteurs]) {
++      try {
++        f(e);
++      } catch {
++        // un abonné défaillant ne doit pas gêner les autres
++      }
++    }
++  }
++
++  /** Abonne un écouteur ; rend la fonction qui libère l'abonnement. */
++  abonner(f: Ecouteur): () => void {
++    this.ecouteurs.add(f);
++    if (this.ecouteurs.size === 1) this.demarrer();
++    return () => {
++      if (!this.ecouteurs.delete(f)) return;
++      if (this.ecouteurs.size === 0) this.arreter();
++    };
++  }
++
++  /** Relit l'état des tâches et émet un événement par différence. */
++  relire(): void {
++    if (!this.source) return;
++    let lignes: LigneInstantane[];
++    try {
++      lignes = this.source.lire();
++    } catch {
++      return; // base fermée ou occupée : au prochain tour
++    }
++    const apres = new Map(lignes.map((l) => [l.id, l]));
++    for (const l of lignes) {
++      const avant = this.connu.get(l.id);
++      if (!avant) this.emettre({ type: 'tache-creee', tacheId: l.id, machine: l.machine, etape: l.etape, etat: l.etat });
++      else if (avant.etat !== l.etat || avant.etape !== l.etape || avant.majLe !== l.majLe)
++        this.emettre({ type: 'tache-changee', tacheId: l.id, machine: l.machine, etape: l.etape, etat: l.etat });
++    }
++    for (const [id, l] of this.connu) {
++      if (!apres.has(id)) this.emettre({ type: 'tache-supprimee', tacheId: id, machine: l.machine, etape: l.etape, etat: l.etat });
++    }
++    this.connu = apres;
++  }
++
++  /** Arrête la relecture et oublie les abonnés. */
++  fermer(): void {
++    this.ecouteurs.clear();
++    this.arreter();
++  }
++
++  private demarrer(): void {
++    if (!this.source || this.minuteur) return;
++    try {
++      this.connu = new Map(this.source.lire().map((l) => [l.id, l]));
++    } catch {
++      this.connu = new Map();
++    }
++    this.minuteur = setInterval(() => this.relire(), this.source.intervalleMs);
++    this.minuteur.unref();
++  }
++
++  private arreter(): void {
++    if (this.minuteur) clearInterval(this.minuteur);
++    this.minuteur = undefined;
++    this.connu = new Map();
++  }
++}
+diff --git a/src/server/moteur/file.ts b/src/server/moteur/file.ts
+index fa4e2de45465e1f78757648a118d1b40d621c173..b5130785ec5d0bbaae6fb775cb1357a68fd39cb5 100644
+--- a/src/server/moteur/file.ts
++++ b/src/server/moteur/file.ts
+@@ -1,6 +1,7 @@
+ import fs from 'node:fs';
+ import path from 'node:path';
+ import { DatabaseSync } from 'node:sqlite';
++import { BusEvenements, type EvenementServeur, type LigneInstantane, type TypeEvenement } from '../evenements.js';
+ 
+ /**
+  * en-file : prête, attend le travailleur ; en-cours : une étape s'exécute ;
+@@ -54,10 +55,15 @@ const COLONNES_PASSAGE = `id, tache_id AS tacheId, etape, type, debut, fin, issu
+  * File de tâches et état des machines, dans <donnees>/etat/nestor.db (connexion à part, WAL).
+  * Toutes les écritures passent par des transactions (BEGIN IMMEDIATE) : une autre instance
+  * (outil en ligne de commande) peut lire et décider pendant que Nestor tourne.
++ * Chaque changement est signalé sur le bus (après validation de la transaction) ; la relecture
++ * régulière du bus signale ceux d'un autre processus.
+  */
+ export class FileTaches {
+   private readonly db: DatabaseSync;
+   private profondeur = 0;
++  private enAttente: EvenementServeur[] = [];
++  /** Événements de la file : changements de tâche, passages du moteur. */
++  readonly bus = new BusEvenements();
+ 
+   constructor(donnees: string) {
+     const dossier = path.join(donnees, 'etat');
+@@ -94,23 +100,46 @@ export class FileTaches {
+     // Base créée avant L1-06 : colonne ajoutée sans perdre la file.
+     const colonnes = this.db.prepare('PRAGMA table_info(taches)').all() as { name: string }[];
+     if (!colonnes.some((c) => c.name === 'contexte')) this.db.exec(`ALTER TABLE taches ADD COLUMN contexte TEXT NOT NULL DEFAULT '{}'`);
++    this.bus.brancher(() => this.instantane(), 1000);
+   }
+ 
+-  /** Transaction (réentrante) : tout ou rien. */
++  /** Transaction (réentrante) : tout ou rien. Les événements partent après la validation. */
+   transaction<T>(f: () => T): T {
+     if (this.profondeur > 0) return f();
+     this.db.exec('BEGIN IMMEDIATE');
+     this.profondeur++;
++    let r: T;
+     try {
+-      const r = f();
++      r = f();
+       this.db.exec('COMMIT');
+-      return r;
+     } catch (err) {
++      this.enAttente = [];
+       this.db.exec('ROLLBACK');
+       throw err;
+     } finally {
+       this.profondeur--;
+     }
++    this.diffuser();
++    return r;
++  }
++
++  /** État léger de toutes les tâches, pour la relecture du bus. */
++  instantane(): LigneInstantane[] {
++    return this.db.prepare('SELECT id, machine, etape, etat, maj_le AS majLe FROM taches ORDER BY id').all() as unknown as LigneInstantane[];
++  }
++
++  private diffuser(): void {
++    const evenements = this.enAttente;
++    this.enAttente = [];
++    for (const e of evenements) this.bus.emettre(e);
++  }
++
++  private signaler(type: TypeEvenement, tacheId: number): void {
++    const t = this.lire(tacheId);
++    if (!t) return;
++    const e: EvenementServeur = { type, tacheId: t.id, machine: t.machine, etape: t.etape, etat: t.etat };
++    if (this.profondeur > 0) this.enAttente.push(e);
++    else this.bus.emettre(e);
+   }
+ 
+   ajouter(machine: string, depart: string, entree: unknown = null): number {
+@@ -118,7 +147,9 @@ export class FileTaches {
+     const r = this.db
+       .prepare(`INSERT INTO taches (machine, etape, etat, entree, sorties, cree_le, maj_le) VALUES (?, ?, 'en-file', ?, '{}', ?, ?)`)
+       .run(machine, depart, JSON.stringify(entree ?? null), maintenant, maintenant);
+-    return Number(r.lastInsertRowid);
++    const id = Number(r.lastInsertRowid);
++    this.signaler('tache-creee', id);
++    return id;
+   }
+ 
+   lire(id: number): Tache | undefined {
+@@ -159,6 +190,7 @@ export class FileTaches {
+       const t = this.db.prepare(`UPDATE taches SET etat = ?, etape = ?, maj_le = ? WHERE id = ? AND etat = 'en-file'`).run(etat, etape, maintenant, tacheId);
+       if (t.changes !== 1) throw new Error(`Tâche ${tacheId} : n'est plus en file`);
+       const r = this.db.prepare('INSERT INTO passages (tache_id, etape, type, debut) VALUES (?, ?, ?, ?)').run(tacheId, etape, type, maintenant);
++      this.signaler('tache-changee', tacheId);
+       return Number(r.lastInsertRowid);
+     });
+   }
+@@ -192,6 +224,7 @@ export class FileTaches {
+           .prepare(`UPDATE taches SET etat = 'finie', issue = ?, erreur = ?, sorties = ?, maj_le = ? WHERE id = ?`)
+           .run(suite.fin, suite.erreur ?? null, JSON.stringify(sorties), maintenant, p.tacheId);
+       }
++      this.signaler('tache-changee', p.tacheId);
+     });
+   }
+ 
+@@ -206,6 +239,7 @@ export class FileTaches {
+   /** Tâche impossible à poursuivre (machine ou étape inconnue). */
+   abandonner(tacheId: number, erreur: string): void {
+     this.db.prepare(`UPDATE taches SET etat = 'finie', issue = 'echec', erreur = ?, maj_le = ? WHERE id = ?`).run(erreur, Date.now(), tacheId);
++    this.signaler('tache-changee', tacheId);
+   }
+ 
+   /**
+@@ -222,12 +256,14 @@ export class FileTaches {
+       for (const t of interrompues) {
+         this.db.prepare(`UPDATE passages SET fin = ?, issue = ? WHERE tache_id = ? AND fin IS NULL`).run(maintenant, INTERROMPUE, t.id);
+         this.db.prepare(`UPDATE taches SET etat = 'en-file', maj_le = ? WHERE id = ?`).run(maintenant, t.id);
++        this.signaler('tache-changee', t.id);
+       }
+       return interrompues;
+     });
+   }
+ 
+   fermer(): void {
++    this.bus.fermer();
+     this.db.close();
+   }
+ }

@@ -1,0 +1,50 @@
+objectif: |
+  Poser le cadre commun de l'interface de Nestor (barre du haut, onglets, colonne de widgets, mascotte, style), repris de la page Accueil de la maquette 1797592619-45e4 (cadre seulement), alimenté en direct par le serveur grâce à une API de lecture Hono et à un flux SSE. Ajouter le lanceur essai-projet.cmd pour travailler avec un projet dans l'instance d'essai.
+
+fait: |
+  Serveur :
+  - `src/server/evenements.ts` (nouveau) : bus d'événements générique (`BusEvenements`). Il émet des événements de tâche (création, changement, suppression) et de passage du moteur. Une relecture de l'état des tâches dans la base, chaque seconde, signale les changements faits par un autre processus ; elle ne tourne que tant qu'au moins un abonné écoute.
+  - `src/server/moteur/file.ts` : la file des tâches porte le bus. Les événements sont émis après validation de la transaction, et une méthode `instantane()` sert à la relecture.
+  - `src/server/moteur/moteur.ts` : émet un événement à chaque passage du moteur.
+  - `src/server/lots/machine.ts` : nouvelle fonction `terminerAttenteLot`. Annuler un lot termine sa tâche du moteur en attente, ce qui ramène le compteur « À faire pour moi » à 0.
+  - `src/server/api/lecture.ts` (nouveau) : API en lecture seule (GET) : `/api/projets`, `/api/projets/:id/lots` (404 en français si le projet est inconnu), `/api/attentes`, `/api/etat` (ce que fait le travailleur : projet, lot, étape, tâche n/total si connus, ou au repos).
+  - `src/server/api/flux.ts` (nouveau) : flux SSE `/api/flux` avec événement « pret », événements du bus enrichis du projet et du lot, battement régulier ; l'abonnement est libéré à la déconnexion.
+  - `src/server/app.ts` : branche les deux routes derrière la connexion existante et utilise une file de lecture (celle du serveur si fournie).
+  Interface (`src/web/src`) :
+  - `main.tsx`, `index.css`, `package.json` : polices Inter, Space Grotesk et JetBrains Mono par les paquets `@fontsource`, servies localement (aucun appel à Google Fonts), couleurs et style de la maquette.
+  - `donnees.ts` : client de données (lecture de l'API, abonnement au flux, relecture de ce qui a changé, reconnexion).
+  - `composants/Mascotte.tsx`, `Icones.tsx` : mascotte et icônes des onglets en SVG.
+  - `composants/BarreHaut.tsx` : mascotte, sélecteur de projet, recherche inactive (Ctrl K grisé), état de Nestor à la première personne, bouton « À faire pour moi » avec compteur.
+  - `composants/Onglets.tsx`, `ZoneVide.tsx`, `ColonneWidgets.tsx` : 7 onglets ; Accueil, Plan et Lot en cours cliquables avec une zone vide qui nomme le lot constructeur (L1-07b ou L1-07d) ; les quatre autres grisés ; colonne de widgets vide.
+  - `App.tsx` : assemble le cadre ; sur téléphone, colonnes empilées.
+  Lanceur :
+  - `scripts/windows/essai-projet.cmd` : passe ses arguments à `npm run projet --` depuis le dossier de travail du lot, avec les données d'essai `D:\dev\nestor\essai`, sous `setlocal`. Il affiche une aide si le lot manque ou si son dossier n'existe pas.
+  Tests : `tests/unit/api-lecture.test.ts`, `tests/unit/flux-sse.test.ts` (événement dans le même processus et par une autre connexion à la base), `tests/unit/machine-lot.test.ts` (annulation), `tests/e2e/accueil.spec.ts` (nouveau cadre).
+  Maquette suivie : version `1797592619-45e4`, page `Accueil`, cadre seulement.
+
+decisions: |
+  - Plan v1 refusé par David : le flux devait aussi signaler les changements faits par un autre processus (lot lancer, lot decider, lot annuler). Le plan v2 ajoute la relecture de nestor.db chaque seconde, comme le moteur, avec son test.
+  - Le plan v2 ajoute aussi l'annulation qui termine la tâche en attente (sinon le compteur resterait à 1), avec son test.
+  - La relecture ne tourne que s'il y a des abonnés, pour ne rien consommer sans client.
+  - Trois dépendances ajoutées, justifiées par l'interdiction de charger des ressources depuis Internet : `@fontsource/inter`, `@fontsource/space-grotesk`, `@fontsource/jetbrains-mono`.
+  - L'ancienne route `/api/etat` (informations système) est conservée : ces informations sont ajoutées à la réponse de l'état de Nestor.
+  - Checklist : adresse du téléphone et arrêt par `scripts\windows\instance-essai.cmd arreter` précisés par David.
+  - Le lot a été débloqué deux fois : Git a refusé des patchs pour la tâche 2 (consigne : un seul bloc par fichier, contexte exact, petits fragments ou fichier entier), puis une limite d'usage de l'IA a interrompu l'étape code.
+
+limites: |
+  - Rien d'autre que le cadre : pas de contenu d'Accueil, de Plan ni de Lot en cours (L1-07b, L1-07d), pas de recherche active.
+  - Lecture seule : les décisions (valider, commenter, débloquer) viennent en L1-07b.
+  - Conception, Architecture, Livraison et Documents sont grisés.
+  - La colonne de widgets est vide.
+  - Les changements faits par un autre processus sont vus avec jusqu'à une seconde de délai (relecture chaque seconde).
+  - Les API ne lisent que les 1000 dernières tâches de la file.
+
+verifier: |
+  1. Dans le dossier du lot, lancer `npm run build` puis les tests (Vitest) : tout passe, y compris `tests/unit/api-lecture.test.ts`, `tests/unit/flux-sse.test.ts` et `tests/unit/machine-lot.test.ts`.
+  2. Lancer `scripts\windows\instance-essai.cmd L1-07a`, ouvrir un seul navigateur sur http://localhost:4319 et se connecter. Attendu : cadre conforme à la maquette (mascotte, « Nestor », sélecteur « Tous les projets », recherche grisée, « Je suis au repos » avec pastille grise, bouton « À faire pour moi » à 0) et aucune requête vers fonts.googleapis.com.
+  3. Parcourir les 7 onglets : Accueil et Lot en cours disent « L1-07b », Plan dit « L1-07d » ; les quatre autres sont grisés ; la colonne de widgets est vide à droite.
+  4. Dans une seconde invite : `scripts\windows\essai-projet.cmd L1-07a ajouter bac-a-sable --dossier D:\dev\nestor\projets\bac-a-sable`. Attendu : « Bac à sable » apparaît dans le sélecteur sans recharger.
+  5. `scripts\windows\essai-projet.cmd L1-07a lancer bac-a-sable BAS-01`. Attendu : « Je planifie BAS-01 » en direct, puis le compteur passe à 1 quand le plan attend la validation.
+  6. Sur le téléphone (Tailscale connecté), ouvrir https://desktop-0l02o67.tail2ae135.ts.net:8443 : même page, colonnes empilées, compteur à 1.
+  7. `scripts\windows\essai-projet.cmd L1-07a annuler bac-a-sable BAS-01`. Attendu : compteur à 0 et « Je suis au repos » sans recharger.
+  8. `scripts\windows\instance-essai.cmd arreter`. L'instance en service reste inchangée.

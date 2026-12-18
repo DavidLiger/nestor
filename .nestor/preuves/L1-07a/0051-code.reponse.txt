@@ -1,0 +1,378 @@
+<<<NESTOR FICHIER src/server/api/lecture.ts>>>
+/**
+ * API de lecture de l'interface (générique, lecture seule : GET seulement).
+ * Elle rend les projets suivis, les lots de chaque projet avec leur état et l'étape de leur tâche,
+ * les attentes de David et ce que fait le travailleur. Aucune décision ici (L1-07b).
+ */
+import { Hono } from 'hono';
+import type { Config } from '../config.js';
+import type { FileTaches, Tache } from '../moteur/file.js';
+import { racineDepot } from '../patchs/git.js';
+import { verifierNestor } from '../projets/formats.js';
+
+export interface OptionsLecture {
+  file: FileTaches;
+  /** Lue à chaque requête (projets suivis à jour). */
+  config: () => Config;
+  /** Informations propres au serveur, ajoutées à l'état. */
+  systeme?: () => Record<string, unknown>;
+}
+
+interface EntreeTache {
+  projet?: string;
+  lot?: string;
+}
+
+const entreeDe = (t: Tache): EntreeTache => {
+  const e = t.entree as EntreeTache | null;
+  return { projet: typeof e?.projet === 'string' ? e.projet : undefined, lot: typeof e?.lot === 'string' ? e.lot : undefined };
+};
+
+const resumeTache = (t: Tache) => ({ id: t.id, machine: t.machine, etape: t.etape, etat: t.etat, issue: t.issue });
+
+/** Tâche n / total, seulement si le contexte de la tâche les donne. */
+function avancement(t: Tache): { n?: number; total?: number } {
+  const c = t.contexte as { travail?: { mode?: unknown; index?: unknown }; plan?: { taches?: unknown } } | null;
+  const index = c?.travail?.mode === 'tache' ? c.travail.index : undefined;
+  const taches = c?.plan?.taches;
+  if (typeof index === 'number' && Array.isArray(taches) && taches.length > 0) return { n: index + 1, total: taches.length };
+  return {};
+}
+
+async function lireNestor(dossier: string) {
+  let racine = dossier;
+  try {
+    racine = await racineDepot(dossier);
+  } catch {
+    // pas un dépôt Git : le dossier lui-même
+  }
+  try {
+    const r = verifierNestor(racine);
+    return r.ok ? r.nestor : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+interface LotLu {
+  id: string;
+  titre: string;
+  type: string;
+  etat: string;
+  module: string;
+}
+
+function lotsDe(modules: unknown): LotLu[] {
+  const liste = Array.isArray(modules) ? modules : ((modules as { modules?: unknown[] } | null)?.modules ?? []);
+  const lots: LotLu[] = [];
+  for (const m of liste as { id?: string; lots?: Record<string, unknown>[] }[]) {
+    for (const l of m.lots ?? []) {
+      lots.push({ id: String(l.id), titre: String(l.titre ?? ''), type: String(l.type ?? ''), etat: String(l.etat ?? ''), module: String(m.id ?? '') });
+    }
+  }
+  return lots;
+}
+
+export function routesLecture({ file, config, systeme }: OptionsLecture): Hono {
+  const api = new Hono();
+
+  api.get('/projets', async (c) => {
+    const projets = [];
+    for (const p of config().projets) {
+      const nestor = await lireNestor(p.dossier);
+      projets.push({ id: p.id, nom: nestor?.projet.nom ?? p.id });
+    }
+    return c.json({ projets });
+  });
+
+  api.get('/projets/:id/lots', async (c) => {
+    const id = c.req.param('id');
+    const suivi = config().projets.find((p) => p.id === id);
+    if (!suivi) return c.json({ erreur: `Projet inconnu : ${id}.` }, 404);
+    const nestor = await lireNestor(suivi.dossier);
+    const taches = file.liste(1000).filter((t) => entreeDe(t).projet === id);
+    const lots = lotsDe(nestor?.modules).map((l) => {
+      const siennes = taches.filter((t) => entreeDe(t).lot === l.id);
+      const t = siennes.find((x) => x.etat !== 'finie') ?? siennes[0];
+      return { ...l, tache: t ? resumeTache(t) : null };
+    });
+    return c.json({ projet: { id, nom: nestor?.projet.nom ?? id }, lots });
+  });
+
+  api.get('/attentes', (c) => {
+    const attentes = file
+      .liste(1000)
+      .filter((t) => t.etat === 'attente')
+      .map((t) => {
+        const e = entreeDe(t);
+        return { tacheId: t.id, projet: e.projet ?? null, lot: e.lot ?? null, etape: t.etape, depuis: t.majLe };
+      });
+    return c.json({ attentes });
+  });
+
+  api.get('/etat', (c) => {
+    const t = file.liste(1000).filter((x) => x.etat === 'en-cours').at(-1);
+    const travail = t ? { tacheId: t.id, projet: entreeDe(t).projet ?? null, lot: entreeDe(t).lot ?? null, etape: t.etape, ...avancement(t) } : null;
+    return c.json({ ...(systeme?.() ?? {}), auRepos: !t, travail });
+  });
+
+  return api;
+}
+<<<NESTOR FIN>>>
+
+<<<NESTOR FICHIER src/server/app.ts>>>
+import fs from 'node:fs';
+import path from 'node:path';
+import { Hono } from 'hono';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { secureHeaders } from 'hono/secure-headers';
+import { serveStatic } from '@hono/node-server/serve-static';
+import { routesLecture } from './api/lecture.js';
+import { lireConfig } from './config.js';
+import { Etat } from './etat.js';
+import type { Journal } from './journal.js';
+import { verifierMotDePasse } from './motdepasse.js';
+import { FileTaches } from './moteur/file.js';
+
+const COOKIE = 'nestor_session';
+const PORT_DEFAUT = 4317;
+
+/**
+ * Nom du cookie de session pour un port : un navigateur partage les cookies d'un hôte entre ses ports,
+ * donc une 2e instance (essai, autre port) a son propre cookie, sans écraser la session de l'instance en service.
+ */
+export const nomCookie = (port: number) => (port === PORT_DEFAUT ? COOKIE : `${COOKIE}_${port}`);
+const ECHECS_MAX = 5;
+const BLOCAGE_MS = 60_000;
+
+export type OptionsApp = {
+  donnees: string;
+  dossierWeb: string;
+  version: string;
+  journal: Journal;
+  /** Nom du cookie de session (nomCookie(port)) ; nestor_session par défaut. */
+  cookie?: string;
+  /** File des tâches du serveur ; absente : une connexion de lecture propre à l'application. */
+  file?: FileTaches;
+};
+
+export function creerApp({ donnees, dossierWeb, version, journal, cookie = COOKIE, file }: OptionsApp) {
+  const etat = new Etat(donnees);
+  const fileLecture = file ?? new FileTaches(donnees);
+  const demarreLe = new Date();
+  // Nestor n'écoute que sur 127.0.0.1 (tailscale serve est en local) : un seul compteur global suffit.
+  let echecs = 0;
+  let bloqueJusqua = 0;
+
+  const app = new Hono();
+  app.use(secureHeaders());
+
+  // HTTPS derrière tailscale serve ; en local (http://127.0.0.1) le cookie ne peut pas être « Secure ».
+  const estHttps = (url: string, proto: string | undefined) =>
+    proto === 'https' || new URL(url).protocol === 'https:' || !/^(127\.0\.0\.1|localhost|\[::1\])$/.test(new URL(url).hostname);
+
+  app.get('/api/sante', (c) => c.json({ ok: true }));
+
+  app.post('/api/connexion', async (c) => {
+    const maintenant = Date.now();
+    if (maintenant < bloqueJusqua) {
+      return c.json({ erreur: 'Trop de tentatives. Réessaie dans une minute.' }, 429);
+    }
+    const config = lireConfig(donnees);
+    if (!config.motDePasse) {
+      return c.json({ erreur: 'Mot de passe non défini : lancer definir-mot-de-passe.cmd sur le PC.' }, 503);
+    }
+    const corps = (await c.req.json().catch(() => ({}))) as { motDePasse?: unknown } | null;
+    const motDePasse = typeof corps?.motDePasse === 'string' ? corps.motDePasse : '';
+    if (!motDePasse || !(await verifierMotDePasse(motDePasse, config.motDePasse))) {
+      echecs += 1;
+      if (echecs >= ECHECS_MAX) {
+        bloqueJusqua = maintenant + BLOCAGE_MS;
+        echecs = 0;
+        journal('ALERTE', `Connexion bloquée 60 s après ${ECHECS_MAX} échecs`);
+      }
+      journal('ALERTE', 'Échec de connexion');
+      return c.json({ erreur: 'Mot de passe incorrect.' }, 401);
+    }
+    echecs = 0;
+    const dureeMs = config.dureeSessionJours * 24 * 3600 * 1000;
+    setCookie(c, cookie, etat.creerSession(dureeMs), {
+      httpOnly: true,
+      sameSite: 'Strict',
+      secure: estHttps(c.req.url, c.req.header('x-forwarded-proto')),
+      path: '/',
+      maxAge: Math.floor(dureeMs / 1000),
+    });
+    journal('INFO', 'Connexion réussie');
+    return c.json({ ok: true });
+  });
+
+  app.post('/api/deconnexion', (c) => {
+    etat.supprimerSession(getCookie(c, cookie));
+    deleteCookie(c, cookie, { path: '/' });
+    return c.json({ ok: true });
+  });
+
+  // Tout le reste de /api demande une session.
+  app.use('/api/*', async (c, suite) => {
+    if (!etat.sessionValide(getCookie(c, cookie))) return c.json({ erreur: 'Non connecté.' }, 401);
+    await suite();
+  });
+
+  // API de lecture : projets, lots, attentes, état de Nestor.
+  app.route(
+    '/api',
+    routesLecture({
+      file: fileLecture,
+      config: () => lireConfig(donnees),
+      systeme: () => ({
+        nom: 'Nestor',
+        version,
+        enMarche: true,
+        demarreLe: demarreLe.toISOString(),
+        dureeSecondes: Math.round((Date.now() - demarreLe.getTime()) / 1000),
+        node: process.version,
+        plateforme: `${process.platform} ${process.arch}`,
+        donnees,
+      }),
+    }),
+  );
+
+  app.all('/api/*', (c) => c.json({ erreur: 'Introuvable.' }, 404));
+
+  // Interface (web app construite par Vite) ; repli sur index.html pour les routes de l'interface.
+  app.use('/*', serveStatic({ root: dossierWeb }));
+  app.get('*', (c) => {
+    const index = path.join(dossierWeb, 'index.html');
+    if (!fs.existsSync(index)) return c.text('Interface non construite : lancer « npm run build ».', 500);
+    return c.html(fs.readFileSync(index, 'utf8'));
+  });
+
+  return {
+    app,
+    fermer: () => {
+      etat.fermer();
+      if (!file) fileLecture.fermer();
+    },
+  };
+}
+<<<NESTOR FIN>>>
+
+<<<NESTOR FICHIER tests/unit/api-lecture.test.ts>>>
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { creerApp } from '../../src/server/app.js';
+import { Etat } from '../../src/server/etat.js';
+import { FileTaches } from '../../src/server/moteur/file.js';
+
+const temporaires: string[] = [];
+afterAll(() => {
+  for (const d of temporaires) fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
+
+const FICHIERS_PROJET: Record<string, string> = {
+  'package.json': '{ "name": "essai" }\n',
+  '.nestor/projet.yaml': [
+    'nom: Projet de test',
+    'capacites: { interface: aucune, donnees: aucune, plateformes: [windows], livraison: aucune, cibles: [node], taille: petite }',
+    'profils: [essai]',
+    'ia:',
+    '  plan: { fournisseur: claude-cli, modele: opus }',
+    '  code: { fournisseur: claude-cli, modele: sonnet }',
+    '',
+  ].join('\n'),
+  '.nestor/modules.yaml': [
+    'modules:',
+    '  - id: M',
+    '    titre: Module de test',
+    '    lots:',
+    '      - { id: L-01, titre: Premier lot, type: nouveau, etat: a-venir }',
+    '      - { id: L-02, titre: Second lot, type: nouveau, etat: a-venir }',
+    '',
+  ].join('\n'),
+  '.nestor/CONSTITUTION.md': '# Constitution\n\n- Projet de test.\n',
+};
+
+function preparer() {
+  const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'nestor-lecture-'));
+  temporaires.push(racine);
+  const donnees = path.join(racine, 'donnees');
+  const depot = path.join(racine, 'projet');
+  fs.mkdirSync(donnees, { recursive: true });
+  for (const [chemin, contenu] of Object.entries(FICHIERS_PROJET)) {
+    fs.mkdirSync(path.dirname(path.join(depot, chemin)), { recursive: true });
+    fs.writeFileSync(path.join(depot, chemin), contenu);
+  }
+  fs.writeFileSync(path.join(donnees, 'config.yaml'), `projets:\n  - id: essai\n    dossier: ${JSON.stringify(depot)}\n`);
+  const file = new FileTaches(donnees);
+  const { app, fermer } = creerApp({ donnees, dossierWeb: path.join(racine, 'web'), version: 'test', journal: () => {}, file });
+  const etat = new Etat(donnees);
+  const jeton = etat.creerSession(3_600_000);
+  etat.fermer();
+  const lire = (url: string, avecSession = true) => app.request(url, { headers: avecSession ? { cookie: `nestor_session=${jeton}` } : {} });
+  const entree = (lot: string) => ({ projet: 'essai', lot, demande: 'x' });
+  return { file, lire, entree, fin: () => { fermer(); file.fermer(); } };
+}
+
+describe("API de lecture", { timeout: 60_000 }, () => {
+  it('sans session : 401 partout ; seulement des GET', async () => {
+    const e = preparer();
+    for (const url of ['/api/projets', '/api/projets/essai/lots', '/api/attentes', '/api/etat']) {
+      expect((await e.lire(url, false)).status, url).toBe(401);
+    }
+    const r = await e.lire('/api/projets');
+    expect(r.status).toBe(200);
+    e.fin();
+  });
+
+  it('projets suivis et lots, avec l\'étape de la tâche du lot', async () => {
+    const e = preparer();
+    expect(await (await e.lire('/api/projets')).json()).toEqual({ projets: [{ id: 'essai', nom: 'Projet de test' }] });
+    const id = e.file.ajouter('lot', 'preparer', e.entree('L-01'));
+    e.file.ouvrirPassage(id, 'plan', 'lot-plan', 'en-cours');
+    const corps = (await (await e.lire('/api/projets/essai/lots')).json()) as { lots: { id: string; etat: string; tache: { etape: string } | null }[] };
+    expect(corps.lots.map((l) => l.id)).toEqual(['L-01', 'L-02']);
+    expect(corps.lots[0]).toMatchObject({ etat: 'a-venir', tache: { id, etape: 'plan', etat: 'en-cours' } });
+    expect(corps.lots[1].tache).toBeNull();
+    e.fin();
+  });
+
+  it('projet inconnu : 404 en français', async () => {
+    const e = preparer();
+    const r = await e.lire('/api/projets/inconnu/lots');
+    expect(r.status).toBe(404);
+    expect(((await r.json()) as { erreur: string }).erreur).toContain('Projet inconnu');
+    e.fin();
+  });
+
+  it('attentes : tâches en attente avec projet, lot et étape ; état : repos ou travail en cours', async () => {
+    const e = preparer();
+    expect(await (await e.lire('/api/attentes')).json()).toEqual({ attentes: [] });
+    expect(await (await e.lire('/api/etat')).json()).toMatchObject({ auRepos: true, travail: null });
+
+    const a = e.file.ajouter('lot', 'valider-plan', e.entree('L-01'));
+    e.file.ouvrirPassage(a, 'valider-plan', 'attente', 'attente');
+    const attentes = ((await (await e.lire('/api/attentes')).json()) as { attentes: Record<string, unknown>[] }).attentes;
+    expect(attentes).toHaveLength(1);
+    expect(attentes[0]).toMatchObject({ tacheId: a, projet: 'essai', lot: 'L-01', etape: 'valider-plan' });
+    expect(await (await e.lire('/api/etat')).json()).toMatchObject({ auRepos: true });
+
+    const b = e.file.ajouter('lot', 'plan', e.entree('L-02'));
+    e.file.ouvrirPassage(b, 'plan', 'lot-plan', 'en-cours');
+    expect(await (await e.lire('/api/etat')).json()).toMatchObject({ auRepos: false, travail: { tacheId: b, projet: 'essai', lot: 'L-02', etape: 'plan' } });
+
+    e.file.terminerAttente(a, 'annulé');
+    expect(await (await e.lire('/api/attentes')).json()).toEqual({ attentes: [] });
+    e.fin();
+  });
+
+  it('aucun secret dans les réponses', async () => {
+    const e = preparer();
+    const texte = await (await e.lire('/api/etat')).text();
+    expect(texte).not.toMatch(/motDePasse|jeton|cle/i);
+    e.fin();
+  });
+});
+<<<NESTOR FIN>>>

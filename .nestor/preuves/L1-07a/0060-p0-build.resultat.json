@@ -1,0 +1,18 @@
+{
+  "id": "build",
+  "statut": "ok",
+  "code": 0,
+  "debut": "2026-12-18T15:56:12.829Z",
+  "dureeMs": 4074,
+  "executable": "C:\\Program Files\\nodejs\\npm.cmd",
+  "args": [
+    "run",
+    "build"
+  ],
+  "dossier": "D:\\dev\\nestor\\donnees\\worktrees\\nestor\\L1-07a",
+  "delaiSecondes": 600,
+  "env": {
+    "NO_COLOR": "1"
+  },
+  "lignesSortie": 115
+}

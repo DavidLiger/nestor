@@ -1,0 +1,24 @@
+{
+  "id": "tests-cibles",
+  "statut": "ok",
+  "code": 0,
+  "debut": "2026-12-18T15:56:16.991Z",
+  "dureeMs": 27483,
+  "executable": "C:\\Program Files\\nodejs\\npx.cmd",
+  "args": [
+    "--no",
+    "--",
+    "vitest",
+    "run",
+    "tests/unit/api-lecture.test.ts",
+    "tests/unit/flux-sse.test.ts",
+    "tests/unit/machine-lot.test.ts",
+    "tests/e2e/accueil.spec.ts"
+  ],
+  "dossier": "D:\\dev\\nestor\\donnees\\worktrees\\nestor\\L1-07a",
+  "delaiSecondes": 600,
+  "env": {
+    "NO_COLOR": "1"
+  },
+  "lignesSortie": 50
+}
