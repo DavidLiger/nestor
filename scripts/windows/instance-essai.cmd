@@ -29,8 +29,11 @@ if not exist node_modules (
 echo npm run build...
 call npm run build >> "%LOG%" 2>&1 || (echo ECHEC du build, voir %LOG% & popd & exit /b 1)
 set "NESTOR_DONNEES=%ESSAI%"
-rem Sorties vers nul : sinon le processus garderait le .log de l appelant ouvert (journal dans %ESSAI%\logs).
-start "Nestor essai - port %PORT% - lot %~1" /min node --disable-warning=ExperimentalWarning dist\server\index.js < nul > nul 2>&1
+rem Lance par Start-Process (ShellExecute) : le processus n herite d aucun fichier ouvert par l appelant ;
+rem avec start, il garderait ouvert le .log de l appelant tant que l instance tourne. Journal dans %ESSAI%\logs.
+set "NODE="
+for /f "delims=" %%n in ('where node') do if not defined NODE set "NODE=%%n"
+powershell -NoProfile -Command "Start-Process -FilePath '%NODE%' -ArgumentList '--disable-warning=ExperimentalWarning','dist\server\index.js' -WorkingDirectory '%WT%' -WindowStyle Minimized" || (echo ECHEC du lancement & popd & exit /b 1)
 popd
 for /l %%i in (1,1,30) do (
   curl -s -f -o nul http://127.0.0.1:%PORT%/api/sante && (>> "%LOG%" echo Instance d essai prete sur le port %PORT% & echo Instance d essai prete : http://127.0.0.1:%PORT% et https://desktop-0l02o67.tail2ae135.ts.net:8443 & exit /b 0)
