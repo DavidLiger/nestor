@@ -1,7 +1,12 @@
 /**
  * Consignes envoyées à l'IA par la machine de lot (L1-06). Chaque appel est sans mémoire :
- * tout ce dont l'IA a besoin est dans la consigne (paquet de contexte).
+ * tout ce dont l'IA a besoin est dans le paquet de contexte.
+ * Paquet rangé du fixe vers le variable (L1-06.1, mesure du cache de claude -p) : la partie fixe d'un lot
+ * (identité, lot, constitution, projet.yaml, demande, format de réponse) est le prompt système, le même pour
+ * toutes les étapes du lot, donc relu en cache d'un appel à l'autre ; le texte envoyé ne porte que le variable
+ * (carte, plan, tâche, fichiers, erreur, commentaire, ce que l'étape rend).
  */
+import { SYSTEME_PAR_DEFAUT } from '../ia/claude-cli.js';
 import { FORMAT_REPONSE } from '../patchs/format.js';
 import { EXEMPLE_PLAN, planEnYaml, type PlanLot } from './plan.js';
 
@@ -17,6 +22,8 @@ export interface InfosLot {
   module: string;
   demande: string;
   constitution: string;
+  /** .nestor/projet.yaml du projet. */
+  projetYaml: string;
   /** Dossier du lot sur le PC de David (pour la checklist). */
   dossierLot: string;
   plateformes: string[];
@@ -25,9 +32,23 @@ export interface InfosLot {
 const entete = (i: InfosLot) =>
   `Projet « ${i.nomProjet} » (${i.projet}), lot ${i.lot} « ${i.titre} » (type ${i.type}, module ${i.module}).`;
 
+/** Prompt système d'un lot : identique pour le plan, le code (corrections comprises) et la fiche. */
+export function systemeLot(i: InfosLot): string {
+  return [
+    SYSTEME_PAR_DEFAUT,
+    '',
+    `Tu travailles sur un lot de développement. ${entete(i)}`,
+    "Chaque appel est une étape du lot (plan, code ou fiche) : le texte reçu dit l'étape et ce qu'elle rend.",
+    '',
+    section('Constitution du projet', i.constitution),
+    section('Projet (.nestor/projet.yaml)', i.projetYaml),
+    section('Demande de David', i.demande),
+    section("Format des réponses de l'étape code (les étapes plan et fiche rendent un YAML, décrit dans leur texte)", FORMAT_REPONSE),
+  ].join('\n');
+}
+
 export interface PaquetPlan {
   infos: InfosLot;
-  projetYaml: string;
   carte: string;
   origine?: { id: string; fiche: string | null };
   /** Plan précédent refusé par David, avec son commentaire. */
@@ -39,12 +60,7 @@ export interface PaquetPlan {
 
 export function consignePlan(p: PaquetPlan): string {
   const i = p.infos;
-  const parties = [
-    `Tu prépares le plan d'un lot de développement. ${entete(i)}\n`,
-    section('Constitution du projet', i.constitution),
-    section('Projet (.nestor/projet.yaml)', p.projetYaml),
-    section('Demande de David', i.demande),
-  ];
+  const parties = [`Étape plan : tu prépares le plan du lot ${i.lot} (constitution, projet et demande de David : prompt système).\n`];
   if (p.origine) {
     parties.push(section(`Lot d'origine ${p.origine.id}`, p.origine.fiche ?? '(fiche absente)'));
   }
@@ -66,6 +82,8 @@ export function consignePlan(p: PaquetPlan): string {
         '- specification : objectif (une phrase) et criteres (critères d\'acceptation vérifiables) ;',
         "- fichiers : fichiers du projet créés ou modifiés, hors tests (chemins relatifs à la racine, séparés par « / », jamais sous .nestor/) ;",
         '- tests : fichiers de tests automatiques créés ou modifiés (liste vide si aucun test automatique n\'a de sens) ;',
+        "- dependances : dépendances ajoutées ou changées, une par ligne (nom, version, raison) ; liste vide s'il n'y en a pas.",
+        '  Le fichier qui les déclare est alors dans fichiers ; le fichier de verrou des dépendances est tenu par Nestor, jamais dans le plan ;',
         '- taches : découpage du travail ; chaque tâche a un titre et ses fichiers ; chaque fichier du plan est dans au moins une tâche ;',
         "- checklist : tests fonctionnels que David fera à la main, pas à pas. Chaque ligne : preparation (ce qu'il faut avoir ou lancer avant),",
         '  manipulation (geste exact : commande complète, clic, texte saisi), attendu (résultat observable, précis).',
@@ -103,9 +121,7 @@ export function consigneCode(p: PaquetCode): string {
   const i = p.infos;
   const t = p.travail;
   const parties = [
-    `Tu écris le code d'un lot de développement. ${entete(i)}\n`,
-    section('Constitution du projet', i.constitution),
-    section('Demande de David', i.demande),
+    `Étape code : tu écris le code du lot ${i.lot} (constitution, demande de David et format de réponse : prompt système).\n`,
     section('Plan validé par David', planEnYaml(p.plan)),
   ];
   if (t.mode === 'tout') parties.push(section('Travail demandé', 'Fais tout le lot : toutes les tâches du plan, en une seule réponse.'));
@@ -150,7 +166,7 @@ export function consigneCode(p: PaquetCode): string {
     ),
   );
   parties.push(section('Fichiers (extraction)', p.extraction));
-  parties.push(FORMAT_REPONSE);
+  parties.push('Réponds dans le format de réponse du prompt système.');
   return parties.join('\n');
 }
 
@@ -167,8 +183,7 @@ export interface PaquetFiche {
 
 export function consigneFiche(p: PaquetFiche): string {
   const parties = [
-    `Tu écris la fiche d'un lot de développement terminé (code écrit, compilé, testé, checklist validée par David). ${entete(p.infos)}\n`,
-    section('Demande de David', p.infos.demande),
+    `Étape fiche : tu écris la fiche du lot ${p.infos.lot}, terminé (code écrit, compilé, testé, checklist validée par David).\n`,
     section('Plan validé', planEnYaml(p.plan)),
     section('Changements du lot (git diff --stat)', p.diff.stat || '(aucun)'),
     section(`Diff du lot${p.diff.coupe ? ' (coupé)' : ''}`, p.diff.diff || '(aucun)'),

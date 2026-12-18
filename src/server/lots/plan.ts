@@ -21,6 +21,8 @@ export const schemaPlan = z
     fichiers: z.array(chemin).min(1, 'au moins un fichier'),
     /** Fichiers de tests créés ou modifiés ; P1 les lance (vide : suite complète). */
     tests: z.array(chemin).default([]),
+    /** Dépendances ajoutées ou changées (nom, version, raison) ; signalées à David à la validation du plan. */
+    dependances: z.array(texte).default([]),
     taches: z.array(z.object({ titre: texte, fichiers: z.array(chemin).min(1) }).strict()).min(1, 'au moins une tâche'),
     checklist: z.array(z.object({ preparation: texte, manipulation: texte, attendu: texte }).strict()).min(1, 'au moins une ligne de checklist'),
   })
@@ -82,6 +84,7 @@ fichiers:
   - src/index.ts
 tests:
   - tests/au-revoir.test.ts
+dependances: []
 taches:
   - titre: Fonction auRevoir et ses tests
     fichiers: [src/au-revoir.ts, tests/au-revoir.test.ts]
@@ -110,7 +113,16 @@ export function rubriquesDuPlan(p: PlanLot, demande: string): Pick<FicheLot['rub
       '',
       ...p.specification.criteres.map((c) => `- ${c}`),
     ].join('\n'),
-    Plan: ['Fichiers :', '', liste(p.fichiers, '- (aucun)'), '', 'Tests :', '', liste(p.tests, '- aucun (P1 : suite complète du projet)')].join('\n'),
+    Plan: [
+      'Fichiers :',
+      '',
+      liste(p.fichiers, '- (aucun)'),
+      '',
+      'Tests :',
+      '',
+      liste(p.tests, '- aucun (P1 : suite complète du projet)'),
+      ...(p.dependances.length ? ['', 'Dépendances ajoutées ou changées :', '', ...p.dependances.map((x) => `- ${x}`)] : []),
+    ].join('\n'),
     Tâches: p.taches.map((t, i) => `${i + 1}. ${t.titre} (${t.fichiers.map((f) => `\`${f}\``).join(', ')})`).join('\n'),
     'Checklist fonctionnelle': p.checklist
       .map((c, i) => [`${i + 1}. Préparation : ${c.preparation}`, `   Manipulation : ${c.manipulation}`, `   Résultat attendu : ${c.attendu}`].join('\n'))

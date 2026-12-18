@@ -10,6 +10,13 @@ import type { Journal } from './journal.js';
 import { verifierMotDePasse } from './motdepasse.js';
 
 const COOKIE = 'nestor_session';
+const PORT_DEFAUT = 4317;
+
+/**
+ * Nom du cookie de session pour un port : un navigateur partage les cookies d'un hôte entre ses ports,
+ * donc une 2e instance (essai, autre port) a son propre cookie, sans écraser la session de l'instance en service.
+ */
+export const nomCookie = (port: number) => (port === PORT_DEFAUT ? COOKIE : `${COOKIE}_${port}`);
 const ECHECS_MAX = 5;
 const BLOCAGE_MS = 60_000;
 
@@ -18,9 +25,11 @@ export type OptionsApp = {
   dossierWeb: string;
   version: string;
   journal: Journal;
+  /** Nom du cookie de session (nomCookie(port)) ; nestor_session par défaut. */
+  cookie?: string;
 };
 
-export function creerApp({ donnees, dossierWeb, version, journal }: OptionsApp) {
+export function creerApp({ donnees, dossierWeb, version, journal, cookie = COOKIE }: OptionsApp) {
   const etat = new Etat(donnees);
   const demarreLe = new Date();
   // Nestor n'écoute que sur 127.0.0.1 (tailscale serve est en local) : un seul compteur global suffit.
@@ -59,7 +68,7 @@ export function creerApp({ donnees, dossierWeb, version, journal }: OptionsApp) 
     }
     echecs = 0;
     const dureeMs = config.dureeSessionJours * 24 * 3600 * 1000;
-    setCookie(c, COOKIE, etat.creerSession(dureeMs), {
+    setCookie(c, cookie, etat.creerSession(dureeMs), {
       httpOnly: true,
       sameSite: 'Strict',
       secure: estHttps(c.req.url, c.req.header('x-forwarded-proto')),
@@ -71,14 +80,14 @@ export function creerApp({ donnees, dossierWeb, version, journal }: OptionsApp) 
   });
 
   app.post('/api/deconnexion', (c) => {
-    etat.supprimerSession(getCookie(c, COOKIE));
-    deleteCookie(c, COOKIE, { path: '/' });
+    etat.supprimerSession(getCookie(c, cookie));
+    deleteCookie(c, cookie, { path: '/' });
     return c.json({ ok: true });
   });
 
   // Tout le reste de /api demande une session.
   app.use('/api/*', async (c, suite) => {
-    if (!etat.sessionValide(getCookie(c, COOKIE))) return c.json({ erreur: 'Non connecté.' }, 401);
+    if (!etat.sessionValide(getCookie(c, cookie))) return c.json({ erreur: 'Non connecté.' }, 401);
     await suite();
   });
 

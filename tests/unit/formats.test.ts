@@ -5,8 +5,9 @@ import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { schemaConfig } from '../../src/server/config.js';
 import { FICHIERS_BAC_A_SABLE } from '../../src/server/projets/bac-a-sable.js';
-import { controlerIgnores, ErreurFormatNestor, lireFicheLot, lireModules, lireProjet, verifierNestor } from '../../src/server/projets/formats.js';
-import { chargerProfil, declarationsProfil, finsDeLigneNeufs, lireProfil, motifsExclus } from '../../src/server/projets/profils.js';
+import { ecrireOrigineLot } from '../../src/server/lots/travail.js';
+import { controlerIgnores, ErreurFormatNestor, lireFicheLot, lireModules, lireProjet, trouverLot, verifierNestor } from '../../src/server/projets/formats.js';
+import { chargerProfil, declarationsProfil, declencheursTouches, finsDeLigneNeufs, lireProfil, motifsExclus } from '../../src/server/projets/profils.js';
 
 const temporaires: string[] = [];
 afterAll(() => {
@@ -45,6 +46,32 @@ describe('formats .nestor/', { timeout: 30_000 }, () => {
     const cycle = 'modules:\n  - { id: A, titre: a, dependances: [B] }\n  - { id: B, titre: b, dependances: [A] }\n';
     expect(problemes(() => lireModules(cycle)).join()).toMatch(/cycle : A → B → A/);
     expect(problemes(() => lireModules(MODULES.replace('id: BAS-01', 'id: ../x'))).join()).toMatch(/identifiant attendu/);
+  });
+
+  it("origine d'une reprise dans modules.yaml : écrite avec la fiche, concordance contrôlée", async () => {
+    const reprise = (o: string) => MODULES.replace('type: reprise, etat: a-venir', `type: reprise, etat: a-venir, origine: ${o}`);
+    expect(trouverLot(lireModules(reprise('BAS-02')), 'BAS-01')?.origine).toBe('BAS-02');
+    expect(problemes(() => lireModules(reprise('BAS-09'))).join()).toMatch(/origine BAS-09 inconnue/);
+    expect(problemes(() => lireModules(MODULES.replace('type: nouveau, etat: a-venir', 'type: nouveau, etat: a-venir, origine: BAS-01'))).join()).toMatch(/origine sans objet/);
+
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'nestor-origine-'));
+    temporaires.push(d);
+    for (const [chemin, contenu] of Object.entries(FICHIERS_BAC_A_SABLE)) {
+      fs.mkdirSync(path.dirname(path.join(d, chemin)), { recursive: true });
+      fs.writeFileSync(path.join(d, chemin), contenu.replace(/\n/g, '\r\n')); // copie Windows (CRLF)
+    }
+    ecrireOrigineLot(d, 'BAS-01', 'BAS-02');
+    const r = verifierNestor(d);
+    expect(r.ok && trouverLot(r.nestor.modules, 'BAS-01')?.origine).toBe('BAS-02');
+    expect(r.ok && r.nestor.lots.find((f) => f.entete.id === 'BAS-01')?.entete.origine).toBe('BAS-02');
+    const texte = fs.readFileSync(path.join(d, '.nestor', 'modules.yaml'), 'utf8');
+    expect(texte).toContain('{ id: BAS-02, titre: Lanceur Windows, type: nouveau, etat: a-venir }'); // forme gardée
+    expect(texte.split('\n').slice(0, -1).every((l) => l.endsWith('\r'))).toBe(true); // fins de ligne gardées
+
+    const fiche = path.join(d, '.nestor', 'lots', 'BAS-01.md');
+    fs.writeFileSync(fiche, fs.readFileSync(fiche, 'utf8').replace('origine: BAS-02', 'origine: BAS-01'));
+    const r2 = verifierNestor(d);
+    expect(r2.ok ? [] : r2.problemes.join()).toMatch(/origine « BAS-01 », modules\.yaml dit « BAS-02 »/);
   });
 
   it('fiche de lot : valide (CRLF aussi) ; en-tête, chemin et rubriques contrôlés', () => {
@@ -95,7 +122,7 @@ describe('profil de stack TypeScript', () => {
 
   it('commandes Windows converties en commandes déclarées, dans le dossier du lot', () => {
     const d = declarationsProfil(profil, 'D:\\lot', { plateforme: 'windows', fichiersCibles: ['tests/a.test.ts', 'tests/b.test.ts'] });
-    expect(Object.keys(d)).toEqual(['prerequis-node', 'prerequis-npm', 'installation', 'build', 'tests', 'tests-cibles', 'lancement']);
+    expect(Object.keys(d)).toEqual(['prerequis-node', 'prerequis-npm', 'installation', 'build', 'tests', 'tests-cibles', 'lancement', 'verrou']);
     expect(d.installation).toMatchObject({ executable: 'npm', args: ['ci', '--no-audit', '--no-fund'], dossier: 'D:\\lot' });
     expect(d['tests-cibles'].args).toEqual(['--no', '--', 'vitest', 'run', 'tests/a.test.ts', 'tests/b.test.ts']);
     expect(Object.keys(declarationsProfil(profil, 'D:\\lot', { plateforme: 'windows' }))).not.toContain('tests-cibles');
@@ -104,6 +131,11 @@ describe('profil de stack TypeScript', () => {
 
   it('exclusions ajoutées à celles de L1-03, fins de ligne des fichiers neufs', () => {
     expect(motifsExclus([profil])).toEqual(expect.arrayContaining(['.env*', 'id_rsa', '.npmrc', 'package-lock.json']));
+    expect(declarationsProfil(profil, 'D:\\lot', { plateforme: 'windows' }).verrou).toMatchObject({
+      executable: 'npm', args: ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'], dossier: 'D:\\lot',
+    });
+    expect(declencheursTouches(profil, ['src/a.ts', 'package.json'])).toEqual(['package.json']);
+    expect(profil.verrou?.fichiers).toEqual(['package-lock.json']);
     expect(finsDeLigneNeufs([profil])).toEqual({ '.cmd': 'crlf', '.bat': 'crlf', '.ps1': 'crlf' });
   });
 

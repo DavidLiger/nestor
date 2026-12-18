@@ -20,6 +20,7 @@ import { creerMoteurNestor } from '../moteur/nestor.js';
 import { lireFicheLot, trouverLot, verifierNestor, ErreurFormatNestor } from '../projets/formats.js';
 import type { Forge } from '../projets/forge.js';
 import { annulerLot, etatLot } from '../projets/git-lot.js';
+import { chargerProfil, declencheursTouches, type Profil } from '../projets/profils.js';
 import { masquerSecrets } from '../projets/secrets.js';
 
 export interface OptionsLots {
@@ -52,7 +53,19 @@ async function nestorRepond(donnees: string): Promise<boolean> {
   }
 }
 
-export function lignesPlan(p: PlanLot, version: number): string[] {
+/** Dépendances ajoutées ou changées : signalées à la validation du plan (déclencheurs du verrou du profil). */
+export function lignesDependances(p: PlanLot, profil?: Profil): string[] {
+  const touches = profil ? declencheursTouches(profil, [...p.fichiers, ...p.tests]) : [];
+  if (!touches.length && !p.dependances.length) return [];
+  return [
+    `  ATTENTION dépendances : ${p.dependances.length ? p.dependances.join(' ; ') : 'aucune annoncée par le plan'}`,
+    ...(touches.length
+      ? [`    Fichier(s) de dépendances touché(s) : ${touches.join(', ')} ; verrou (${profil!.verrou!.fichiers.join(', ')}) mis à jour par Nestor avant le build, commité avec le lot`]
+      : []),
+  ];
+}
+
+export function lignesPlan(p: PlanLot, version: number, profil?: Profil): string[] {
   return [
     `Plan v${version}`,
     `  Objectif : ${p.specification.objectif}`,
@@ -60,6 +73,7 @@ export function lignesPlan(p: PlanLot, version: number): string[] {
     ...p.specification.criteres.map((c) => `    - ${c}`),
     `  Fichiers : ${p.fichiers.join(', ')}`,
     `  Tests : ${p.tests.length ? p.tests.join(', ') : 'aucun (P1 : suite complète)'}`,
+    ...lignesDependances(p, profil),
     '  Tâches :',
     ...p.taches.map((t, i) => `    ${i + 1}. ${t.titre} (${t.fichiers.join(', ')})`),
     '  Checklist fonctionnelle :',
@@ -73,7 +87,7 @@ const lignesChecklist = (p: PlanLot) =>
 function resumeSortie(p: Passage): string {
   const s = (p.sortie ?? {}) as Record<string, unknown>;
   const parties: string[] = [];
-  for (const cle of ['statut', 'commande', 'version', 'fichiers', 'besoins', 'chemins', 'refus', 'raison', 'tokens', 'decision', 'commentaire', 'reprise']) {
+  for (const cle of ['statut', 'commande', 'version', 'fichiers', 'verrou', 'dependances', 'besoins', 'chemins', 'refus', 'raison', 'tokens', 'decision', 'commentaire', 'reprise']) {
     const v = s[cle];
     if (v === undefined || v === null || v === '') continue;
     parties.push(`${cle} ${Array.isArray(v) ? v.join(', ') : typeof v === 'object' ? JSON.stringify(v) : String(v)}`);
@@ -114,7 +128,7 @@ export class OutilLots {
     const l = trouverLot(r.nestor.modules, o.lot);
     if (!l) throw new Error(`Lot ${o.lot} absent de .nestor/modules.yaml`);
     if (l.etat === 'valide' || l.etat === 'livre') throw new Error(`Lot ${o.lot} déjà ${l.etat}`);
-    const ficheOrigine = r.nestor.lots.find((f) => f.entete.id === o.lot)?.entete.origine;
+    const ficheOrigine = r.nestor.lots.find((f) => f.entete.id === o.lot)?.entete.origine ?? l.origine;
     if (l.type === 'reprise' && !origine && !ficheOrigine) throw new Error(`Lot ${o.lot} de type reprise : --origine <lot> obligatoire`);
     if (origine && !trouverLot(r.nestor.modules, origine)) throw new Error(`Origine ${origine} absente de .nestor/modules.yaml`);
     const existante = this.tache();
@@ -162,8 +176,15 @@ export class OutilLots {
 
   private detailsAttente(etape: string, d: DonneesLot): string[] {
     switch (etape) {
-      case 'valider-plan':
-        return d.plan ? lignesPlan(d.plan, d.versionsPlan) : ['(plan absent)'];
+      case 'valider-plan': {
+        let profil: Profil | undefined;
+        try {
+          profil = d.profil ? chargerProfil(d.profil) : undefined;
+        } catch {
+          profil = undefined; // profil illisible : signal des dépendances par le plan seul
+        }
+        return d.plan ? lignesPlan(d.plan, d.versionsPlan, profil) : ['(plan absent)'];
+      }
       case 'hors-plan':
         return [`Fichiers hors du plan touchés par la réponse : ${d.horsPlan?.chemins.join(', ')}`, 'oui : autorisés (la même réponse est appliquée) ; non : refusés (nouvel appel, avec le commentaire)'];
       case 'checklist':

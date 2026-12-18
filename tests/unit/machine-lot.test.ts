@@ -14,7 +14,8 @@ import { MARQUEUR } from '../../src/server/patchs/format.js';
 import { lireFicheLot, lireModules, trouverLot, RUBRIQUES_FICHE } from '../../src/server/projets/formats.js';
 import type { DemandeFusion, Forge, OptionsDemande } from '../../src/server/projets/forge.js';
 import { lignesAttribution } from '../../src/server/projets/git-lot.js';
-import { schemaProfil } from '../../src/server/projets/profils.js';
+import { lignesPlan } from '../../src/server/cli/lots.js';
+import { chargerProfil, schemaProfil, type Profil } from '../../src/server/projets/profils.js';
 
 // Marqueurs construits : aucune ligne de ce fichier n'est elle-même un marqueur.
 const M = (mot: string) => `${MARQUEUR}${mot}>>>`;
@@ -46,8 +47,12 @@ const PROFIL = schemaProfil.parse({
   },
 });
 
+/** Profil de test avec le vrai verrou du profil typescript (npm install --package-lock-only). */
+const PROFIL_VERROU = schemaProfil.parse({ ...PROFIL, verrou: chargerProfil('typescript').verrou });
+
 const FICHIERS_PROJET: Record<string, string> = {
   'package.json': '{ "name": "essai" }\n',
+  'package-lock.json': JSON.stringify({ name: 'essai', lockfileVersion: 3, requires: true, packages: { '': { name: 'essai' } } }, null, 2) + '\n',
   'README.md': '# Essai\n',
   'src/a.txt': 'un\ndeux\n',
   '.gitignore': 'node_modules/\n.nestor/cache/\n.nestor/preuves/**/*.sortie.log\n',
@@ -114,7 +119,8 @@ class FauxFournisseur implements FournisseurIA {
       tokens: { entree: 100, cacheCreation: 10, cacheLecture: 1000, sortie: 50, totalEntree: 1110 },
     };
   }
-  derniere = () => this.demandes.at(-1)!.consigne;
+  /** Dernier paquet envoyé : prompt système (partie fixe du lot) et consigne (partie variable). */
+  derniere = () => `${this.demandes.at(-1)!.systeme ?? ''}\n${this.demandes.at(-1)!.consigne}`;
 }
 
 class FausseForge implements Forge {
@@ -136,7 +142,7 @@ class FausseForge implements Forge {
   async fermerDemande() {}
 }
 
-function preparerEssai(reglages: Record<string, number> = {}) {
+function preparerEssai(reglages: Record<string, number> = {}, profil: Profil = PROFIL) {
   const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'nestor-machine-'));
   temporaires.push(racine);
   const origine = path.join(racine, 'origine.git');
@@ -164,7 +170,7 @@ function preparerEssai(reglages: Record<string, number> = {}) {
   const moteur = new Moteur({
     file,
     machines: [MACHINE_LOT],
-    gestionnaires: gestionnairesLot({ donnees, ia: avecJournal(ia, etat, 'sonnet'), etat, config: () => config, forge: () => forge, profil: () => PROFIL }),
+    gestionnaires: gestionnairesLot({ donnees, ia: avecJournal(ia, etat, 'sonnet'), etat, config: () => config, forge: () => forge, profil: () => profil }),
     dossierPreuves: path.join(donnees, 'preuves'),
   });
   const worktree = path.join(donnees, 'worktrees', 'essai', 'L-01');
@@ -269,6 +275,13 @@ describe('machine de lot (faux fournisseur)', { timeout: 120_000 }, () => {
     expect(mr).toMatchObject({ etat: 'ouverte', titre: 'L-01 : Premier lot' });
     expect(mr.corps).toContain('## Coût');
     expect(lireDonneesLot(t).livraison?.demande?.numero).toBe(1);
+    // Paquet rangé du fixe vers le variable : même prompt système pour toutes les étapes du lot (plan, code, fiche).
+    const systemes = new Set(e.ia.demandes.map((d) => d.systeme));
+    expect(systemes.size).toBe(1);
+    const systeme = [...systemes][0]!;
+    for (const fixe of ['# Constitution', 'nom: Projet de test', 'Ajouter la ligne trois.', 'Format de réponse (strict)']) expect(systeme).toContain(fixe);
+    for (const d of e.ia.demandes) expect(d.consigne).not.toContain('# Constitution');
+    expect(e.ia.demandes.map((d) => d.consigne.split(' ')[1])).toEqual(['plan', 'plan', 'code', 'code', 'code', 'code', 'fiche']);
     expect(e.etat.bilanAppelsIA(`lot essai/L-01 tâche ${id} `)).toMatchObject({ appels: 7, totalEntree: 7 * 1110, sortie: 7 * 50 });
     e.fermer();
   });
@@ -395,6 +408,60 @@ describe('machine de lot (faux fournisseur)', { timeout: 120_000 }, () => {
     expect(lireDonneesLot(t).blocage?.raison).toMatch(/reprise : origine obligatoire/);
     e.moteur.decider(id, false);
     expect((await e.avancer(id)).issue).toBe('echec');
+    e.fermer();
+  });
+
+  it('dépendance ajoutée : signalée à la validation du plan, verrou mis à jour par Nestor (vrai npm) avant le build, commité', async () => {
+    const e = preparerEssai({}, PROFIL_VERROU);
+    const id = e.lancer('Ajouter la dépendance is-number.');
+    const plan = (fichiers: string) => `specification:
+  objectif: Ajouter la dépendance is-number.
+  criteres: [package.json déclare is-number 7.0.0]
+fichiers: [${fichiers}]
+tests: []
+dependances: ["is-number 7.0.0 : essai du verrou"]
+taches:
+  - { titre: Dépendance, fichiers: [${fichiers}] }
+checklist:
+  - { preparation: Rien, manipulation: Ouvrir package-lock.json, attendu: is-number 7.0.0 y figure }
+`;
+    // Dépendance annoncée sans fichier de dépendances : plan relancé.
+    e.ia.pousser(plan('src/a.txt'), plan('package.json'));
+    let t = await e.avancer(id);
+    expect(t.etape).toBe('valider-plan');
+    expect(e.ia.demandes[1].consigne).toContain('dependances annoncées sans fichier de dépendances dans fichiers (package.json)');
+    const d0 = lireDonneesLot(t);
+    const signal = lignesPlan(d0.plan!, d0.versionsPlan, PROFIL_VERROU).join('\n');
+    expect(signal).toContain('ATTENTION dépendances : is-number 7.0.0 : essai du verrou');
+    expect(signal).toContain('Fichier(s) de dépendances touché(s) : package.json ; verrou (package-lock.json) mis à jour par Nestor');
+    expect(e.file.passages(id).find((p) => p.etape === 'plan' && p.issue === 'ok')?.sortie).toMatchObject({ dependances: { declencheurs: ['package.json'] } });
+
+    e.moteur.decider(id, true);
+    e.ia.pousser(fichier('package.json', '{ "name": "essai", "dependencies": { "is-number": "7.0.0" } }\n'));
+    t = await e.avancer(id);
+    expect(t.etape).toBe('checklist');
+    const verrou = JSON.parse(fs.readFileSync(path.join(e.worktree, 'package-lock.json'), 'utf8'));
+    expect(verrou.packages['node_modules/is-number']?.version).toBe('7.0.0');
+    expect(lireDonneesLot(t).verrou?.fichiers).toEqual(['package-lock.json']);
+    const p0 = e.file.passages(id).filter((p) => p.etape === 'p0');
+    expect(p0.map((p) => p.issue)).toEqual(['ok']);
+    expect(p0[0].sortie).toMatchObject({ commande: 'build', statut: 'ok', verrou: ['package-lock.json'] });
+    const preuves = fs.readdirSync(path.join(e.worktree, '.nestor', 'preuves', 'L-01'));
+    expect(preuves.some((f) => /-p0-verrou\.resultat\.json$/.test(f))).toBe(true);
+
+    e.moteur.decider(id, true, '', [{ n: 1, ok: true, commentaire: '' }]);
+    e.ia.pousser(FICHE);
+    t = await e.avancer(id);
+    expect(t.etape).toBe('valider-lot');
+    const consigneFiche = e.ia.derniere();
+    expect(consigneFiche).toContain('package-lock.json'); // dans la stat
+    expect(consigneFiche).not.toContain('node_modules/is-number'); // pas dans le diff
+    e.moteur.decider(id, true);
+    t = await e.avancer(id);
+    expect(t).toMatchObject({ etat: 'finie', issue: 'reussite' });
+    const commites = g(e.worktree, 'show', '--name-only', '--format=', 'HEAD').split('\n').filter((f) => !f.startsWith('.nestor/'));
+    expect(commites.sort()).toEqual(['package-lock.json', 'package.json']);
+    expect(g(e.worktree, 'status', '--porcelain')).toBe('');
     e.fermer();
   });
 

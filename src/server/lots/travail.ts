@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { finsDeLigne, git, gitOk } from '../patchs/git.js';
-import { changerEtatModules, ecrireFicheLot, ETATS_LOT, lireFicheLot, verifierNestor, ErreurFormatNestor } from '../projets/formats.js';
+import { changerEtatModules, changerOrigineModules, ecrireFicheLot, ETATS_LOT, lireFicheLot, verifierNestor, ErreurFormatNestor } from '../projets/formats.js';
 
 export type EtatLot = (typeof ETATS_LOT)[number];
 
@@ -70,10 +70,16 @@ export async function restaurerTravail(dossier: string, arbre: string, chemins: 
   });
 }
 
-/** Diff du lot (HEAD = base du lot → arbre), limité en caractères. */
-export async function diffDuLot(dossier: string, arbre: string, maxCaracteres = 20_000): Promise<{ stat: string; diff: string; coupe: boolean }> {
+/** Diff du lot (HEAD = base du lot → arbre), limité en caractères ; sansDiff : chemins comptés dans la stat seulement (verrou). */
+export async function diffDuLot(
+  dossier: string,
+  arbre: string,
+  maxCaracteres = 20_000,
+  sansDiff: readonly string[] = [],
+): Promise<{ stat: string; diff: string; coupe: boolean }> {
   const stat = (await gitOk(dossier, ['diff', '--stat=100', '--no-color', 'HEAD', arbre])).toString('utf8').trimEnd();
-  const brut = (await gitOk(dossier, ['diff', '--no-color', '--no-renames', 'HEAD', arbre])).toString('utf8');
+  const exclus = sansDiff.length ? ['--', '.', ...sansDiff.map((c) => `:(exclude)${c}`)] : [];
+  const brut = (await gitOk(dossier, ['diff', '--no-color', '--no-renames', 'HEAD', arbre, ...exclus])).toString('utf8');
   const coupe = brut.length > maxCaracteres;
   return { stat, diff: coupe ? brut.slice(0, maxCaracteres) : brut, coupe };
 }
@@ -109,6 +115,20 @@ export function ecrireEtatLot(dossier: string, lot: string, etat: EtatLot): void
   if (fs.existsSync(fiche)) {
     const f = lireFicheLot(lireLF(fiche), n.fiche);
     ecrireEnGardantFins(fiche, ecrireFicheLot({ ...f, entete: { ...f.entete, etat } }));
+  }
+  const r = verifierNestor(dossier);
+  if (!r.ok) throw new ErreurFormatNestor(r.problemes);
+}
+
+/** Origine du lot (reprise, correctif) dans modules.yaml et dans sa fiche (si elle existe) ; contrôle après coup. */
+export function ecrireOrigineLot(dossier: string, lot: string, origine: string): void {
+  const n = fichiersNestorDuLot(lot);
+  const modules = path.join(dossier, ...n.modules.split('/'));
+  ecrireEnGardantFins(modules, changerOrigineModules(lireLF(modules), lot, origine, n.modules));
+  const fiche = path.join(dossier, ...n.fiche.split('/'));
+  if (fs.existsSync(fiche)) {
+    const f = lireFicheLot(lireLF(fiche), n.fiche);
+    ecrireEnGardantFins(fiche, ecrireFicheLot({ ...f, entete: { ...f.entete, origine } }));
   }
   const r = verifierNestor(dossier);
   if (!r.ok) throw new ErreurFormatNestor(r.problemes);

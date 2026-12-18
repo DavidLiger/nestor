@@ -1,7 +1,10 @@
 /**
  * Projets suivis et travail Git des lots (L1-05), en ligne de commande, en attendant la machine de lot (L1-06) :
  *   projet.js bac-a-sable [--dossier <d>] [--depot <propriétaire/nom>]
+ *   projet.js ajouter <projet> --dossier <racine du dépôt> [--forge github]   projet suivi ajouté à config.yaml
  *   projet.js reconnaitre <projet>
+ *   projet.js lot rattacher <projet> <lot> <origine>   origine d'une reprise (ou d'un correctif) dans modules.yaml et sa fiche,
+ *                                                      sur la copie principale (à commiter ensuite)
  *   projet.js lot ouvrir|commit|pousser|mr|etat|annuler <projet> <lot>
  *   projet.js lot commande <projet> <lot> <installation|build|tests|tests-cibles|lancement> [fichiers…]
  *   projet.js lot essai-fichier <projet> <lot> <chemin>    rend un FICHIER (comme l'IA) : ligne ajoutée, ou fichier neuf
@@ -12,14 +15,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { dossierDonnees } from '../chemins.js';
-import { lireConfig, type ProjetSuivi } from '../config.js';
+import { ecrireCleConfig, lireConfig, type ProjetSuivi } from '../config.js';
+import { ecrireOrigineLot } from '../lots/travail.js';
 import { Executeur } from '../moteur/commandes.js';
 import { appliquerReponse } from '../patchs/application.js';
 import { extraire } from '../patchs/extraction.js';
 import { MARQUEUR } from '../patchs/format.js';
 import { racineDepot } from '../patchs/git.js';
 import { creerBacASable } from '../projets/bac-a-sable.js';
-import { controlerIgnores, ErreurFormatNestor, trouverLot, verifierNestor, type DossierNestor } from '../projets/formats.js';
+import { controlerIgnores, ErreurFormatNestor, ID, TYPES_AVEC_ORIGINE, trouverLot, verifierNestor, type DossierNestor } from '../projets/formats.js';
 import { creerForge } from '../projets/forge.js';
 import {
   annulerLot,
@@ -91,7 +95,7 @@ async function reconnaitre(id: string): Promise<boolean> {
     return false;
   }
   const n = r.nestor;
-  const lots = n.modules.modules.flatMap((m) => m.lots.map((l) => `${l.id} [${l.type}, ${l.etat}]`));
+  const lots = n.modules.modules.flatMap((m) => m.lots.map((l) => `${l.id} [${l.type}, ${l.etat}${l.origine ? `, origine ${l.origine}` : ''}]`));
   log(`  .nestor/ valide : « ${n.projet.nom} », profils ${n.projet.profils.join(', ')}, ${n.modules.modules.length} module(s), lots ${lots.join(', ')}, ${n.lots.length} fiche(s)`);
   log(`  IA : ${Object.entries(n.projet.ia).map(([t, a]) => `${t} → ${a.fournisseur}/${a.modele}`).join(', ')}`);
   const ignores = await controlerIgnores(dossier);
@@ -106,6 +110,7 @@ async function reconnaitre(id: string): Promise<boolean> {
       continue;
     }
     log(`  profil ${profil.id} reconnu (${profil.detection.fichiers.join(', ')})`);
+    if (profil.verrou) log(`  verrou des dépendances : ${profil.verrou.declencheurs.join(', ')} → ${profil.verrou.fichiers.join(', ')}`);
     const executeur = new Executeur(declarationsProfil(profil, dossier));
     const preuves = path.join(donnees, 'preuves', 'projets', id, 'reconnaissance');
     for (const pre of profil.prerequis) {
@@ -116,6 +121,36 @@ async function reconnaitre(id: string): Promise<boolean> {
     }
   }
   return ok;
+}
+
+/** Projet suivi ajouté à config.yaml (clé projets) ; déjà suivi : rien n'est changé. */
+async function ajouter(id: string, dossier: string | undefined, forge: string): Promise<boolean> {
+  if (!dossier) throw new Error('--dossier <racine du dépôt> attendu');
+  if (forge !== 'github') throw new Error(`Forge inconnue : ${forge} (github seulement)`);
+  const racine = await racineDepot(path.resolve(dossier));
+  const config = lireConfig(donnees);
+  const existant = config.projets.find((p) => p.id === id);
+  if (existant) {
+    log(`projet ${id} : déjà suivi (${existant.dossier}), config.yaml non modifiée`);
+    return true;
+  }
+  ecrireCleConfig(donnees, 'projets', [...config.projets, { id, dossier: racine, forge }]);
+  log(`projet ${id} ajouté à config.yaml (projets) : ${racine}, forge ${forge}`);
+  return true;
+}
+
+/** Origine d'un lot de reprise (ou correctif) posée sur la copie principale du projet. */
+function rattacher(c: ContexteLot, origine: string | undefined): boolean {
+  if (!origine || !ID.test(origine)) throw new Error('usage : lot rattacher <projet> <lot> <origine>');
+  const n = nestorValide(c.depot);
+  const l = trouverLot(n.modules, c.lot);
+  if (!l) throw new Error(`Lot ${c.lot} absent de .nestor/modules.yaml`);
+  if (!(TYPES_AVEC_ORIGINE as readonly string[]).includes(l.type)) throw new Error(`Lot ${c.lot} de type ${l.type} : origine réservée aux types ${TYPES_AVEC_ORIGINE.join(', ')}`);
+  if (!trouverLot(n.modules, origine) || origine === c.lot) throw new Error(`Origine ${origine} absente de .nestor/modules.yaml`);
+  ecrireOrigineLot(c.depot, c.lot, origine);
+  const fiche = nestorValide(c.depot).lots.find((f) => f.entete.id === c.lot);
+  log(`${c.lot} : origine ${origine} écrite dans .nestor/modules.yaml${fiche ? ` et .nestor/lots/${c.lot}.md` : ''} (${c.depot})`);
+  return true;
 }
 
 async function commandeLot(c: ContexteLot, nom: string, fichiers: string[]): Promise<boolean> {
@@ -217,6 +252,7 @@ async function actionMachine(action: string, c: ContexteLot, reste: string[], op
 
 async function actionLot(action: string, c: ContexteLot, suivi: ProjetSuivi, reste: string[], opt: OptionsMachine): Promise<boolean> {
   if (['lancer', 'voir', 'decider', 'suivre'].includes(action)) return actionMachine(action, c, reste, opt);
+  if (action === 'rattacher') return rattacher(c, reste[0]);
   const forge = creerForge(suivi.forge);
   switch (action) {
     case 'ouvrir': {
@@ -298,6 +334,7 @@ async function principal(): Promise<boolean> {
       checklist: { type: 'string', multiple: true },
       journal: { type: 'string' },
       nettoyer: { type: 'boolean', default: false },
+      forge: { type: 'string', default: 'github' },
     },
   });
   if (opt.journal) {
@@ -314,6 +351,9 @@ async function principal(): Promise<boolean> {
         log: (l) => log(`bac-a-sable : ${l}`),
       });
       return true;
+    case 'ajouter':
+      if (!args[0] || !/^[a-z0-9][a-z0-9-]*$/.test(args[0])) throw new Error('usage : ajouter <projet> --dossier <racine du dépôt>');
+      return ajouter(args[0], opt.dossier, opt.forge!);
     case 'reconnaitre':
       if (!args[0]) throw new Error('projet attendu');
       return reconnaitre(args[0]);
@@ -324,7 +364,7 @@ async function principal(): Promise<boolean> {
       return actionLot(action, { depot: suivi.dossier, donnees, projet: idProjet, lot: idLot }, suivi, reste, opt);
     }
     default:
-      throw new Error('usage : bac-a-sable | reconnaitre <projet> | lot <action> <projet> <lot> …');
+      throw new Error('usage : bac-a-sable | ajouter <projet> --dossier <d> | reconnaitre <projet> | lot <action> <projet> <lot> …');
   }
 }
 

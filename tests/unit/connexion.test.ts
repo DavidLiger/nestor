@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { creerApp } from '../../src/server/app.js';
+import { creerApp, nomCookie } from '../../src/server/app.js';
 import { ecrireCleConfig } from '../../src/server/config.js';
 import { hacherMotDePasse, verifierMotDePasse } from '../../src/server/motdepasse.js';
 
@@ -30,6 +30,15 @@ const connexion = (motDePasse: string) =>
   });
 
 describe('connexion', () => {
+  it("cookie de session propre au port : l'instance d'essai n'écrase pas la session de l'instance en service", async () => {
+    expect(nomCookie(4317)).toBe('nestor_session');
+    expect(nomCookie(4319)).toBe('nestor_session_4319');
+    const essai = creerApp({ donnees, dossierWeb: path.join(donnees, 'web'), version: 'test', journal: () => {}, cookie: nomCookie(4319) });
+    const r = await essai.app.request('/api/connexion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ motDePasse: MDP }) });
+    expect(r.headers.get('set-cookie')).toMatch(/^nestor_session_4319=/);
+    essai.fermer();
+  });
+
   it('le mot de passe est haché et vérifié', async () => {
     const empreinte = await hacherMotDePasse('abc');
     expect(empreinte).not.toContain('abc');

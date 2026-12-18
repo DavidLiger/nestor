@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { serve } from '@hono/node-server';
-import { creerApp } from './app.js';
+import { creerApp, nomCookie } from './app.js';
 import { dossierDonnees, dossierWeb, racineDepot } from './chemins.js';
 import { lireConfig } from './config.js';
 import { creerJournal } from './journal.js';
@@ -23,7 +23,7 @@ try {
 }
 if (!config.motDePasse) journal('ALERTE', 'Aucun mot de passe défini : lancer definir-mot-de-passe.cmd');
 
-const { app, fermer } = creerApp({ donnees, dossierWeb, version, journal });
+const { app, fermer } = creerApp({ donnees, dossierWeb, version, journal, cookie: nomCookie(config.port) });
 const moteur = creerMoteurNestor(donnees, { config, journal });
 const fichierPid = path.join(donnees, 'etat', 'nestor.pid');
 

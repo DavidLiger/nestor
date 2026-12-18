@@ -1,6 +1,6 @@
 /**
  * Profils de stack (profils/<id>.yaml dans le dépôt de Nestor) : détection, prérequis, commandes par OS,
- * exclusions d'extraction, fins de ligne des fichiers neufs.
+ * verrou des dépendances, exclusions d'extraction, fins de ligne des fichiers neufs.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,6 +19,8 @@ export type CommandeProfil = (typeof COMMANDES_PROFIL)[number];
 export type Plateforme = 'windows' | 'linux' | 'macos';
 /** Argument remplacé par la liste des fichiers ciblés (commande tests-cibles). */
 export const ARG_FICHIERS = '{fichiers}';
+/** Commande déclarée du verrou des dépendances (profil avec une clé verrou). */
+export const COMMANDE_VERROU = 'verrou';
 
 const texte = z.string().trim().min(1);
 const schemaCommandeOS = z
@@ -39,6 +41,11 @@ export const schemaProfil = z
     detection: z.object({ fichiers: z.array(texte).min(1) }).strict(),
     prerequis: z.array(z.object({ id: idCommande, nom: texte, commande: schemaParOS }).strict()).default([]),
     commandes: z.object(Object.fromEntries(COMMANDES_PROFIL.map((c) => [c, schemaParOS])) as Record<CommandeProfil, typeof schemaParOS>).strict(),
+    /**
+     * Verrou des dépendances : quand un fichier déclencheur a changé dans le lot, Nestor lance la commande
+     * (avant le build de P0) ; les fichiers de verrou entrent dans le commit du lot.
+     */
+    verrou: z.object({ declencheurs: z.array(texte).min(1), commande: schemaParOS, fichiers: z.array(texte).min(1) }).strict().optional(),
     exclusions: z.array(texte).default([]),
     finsDeLigne: z.record(z.string().regex(/^\.[a-z0-9]+$/, 'extension attendue en minuscules (ex. .cmd)'), z.enum(['lf', 'crlf'])).default({}),
   })
@@ -98,7 +105,7 @@ export interface OptionsDeclarations {
 
 /**
  * Commandes déclarées de l'Executeur (L1-04) pour ce profil, lancées dans dossierTravail
- * (dossier de travail du lot) : prerequis-<id>, installation, build, tests, tests-cibles, lancement.
+ * (dossier de travail du lot) : prerequis-<id>, installation, build, tests, tests-cibles, lancement, verrou.
  */
 export function declarationsProfil(profil: Profil, dossierTravail: string, o: OptionsDeclarations = {}): DeclarationsCommandes {
   const plateforme = o.plateforme ?? plateformeCourante();
@@ -119,12 +126,19 @@ export function declarationsProfil(profil: Profil, dossierTravail: string, o: Op
     }
     r[nom] = decl(c, c.args.flatMap((a) => (a === ARG_FICHIERS ? [...fichiers] : [a])));
   }
+  if (profil.verrou) r[COMMANDE_VERROU] = decl(pourOS(profil.verrou.commande, plateforme, `${profil.id} verrou`));
   return r;
 }
 
-/** Exclusions d'extraction : celles de L1-03 plus celles des profils. */
+/** Déclencheurs du verrou touchés par ces fichiers (chemins relatifs, séparés par « / »). */
+export function declencheursTouches(profil: Profil, fichiers: readonly string[]): string[] {
+  const d = new Set(profil.verrou?.declencheurs ?? []);
+  return [...new Set(fichiers.filter((f) => d.has(f)))].sort();
+}
+
+/** Exclusions d'extraction : celles de L1-03 plus celles des profils (fichiers de verrou compris : jamais écrits par l'IA). */
 export function motifsExclus(profils: readonly Profil[]): string[] {
-  return [...new Set([...MOTIFS_EXCLUS_DEFAUT, ...profils.flatMap((p) => p.exclusions)])];
+  return [...new Set([...MOTIFS_EXCLUS_DEFAUT, ...profils.flatMap((p) => [...p.exclusions, ...(p.verrou?.fichiers ?? [])])])];
 }
 
 /** Fins de ligne des fichiers neufs, par extension ; deux profils en désaccord : erreur. */

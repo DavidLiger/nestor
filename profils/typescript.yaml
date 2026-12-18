@@ -36,6 +36,15 @@ commandes:
     windows: { executable: npm, args: [start], delaiSecondes: 120, env: { NO_COLOR: '1' } }
     linux: { executable: npm, args: [start], delaiSecondes: 120, env: { NO_COLOR: '1' } }
 
+# Verrou des dépendances : si un déclencheur a changé dans le lot, Nestor lance la commande (avant le build
+# de P0, puis l'installation) ; les fichiers de verrou entrent dans le commit du lot.
+verrou:
+  declencheurs: [package.json]
+  commande:
+    windows: { executable: npm, args: [install, --package-lock-only, --ignore-scripts, --no-audit, --no-fund], delaiSecondes: 600, env: { NO_COLOR: '1' } }
+    linux: { executable: npm, args: [install, --package-lock-only, --ignore-scripts, --no-audit, --no-fund], delaiSecondes: 600, env: { NO_COLOR: '1' } }
+  fichiers: [package-lock.json]
+
 # En plus des exclusions de L1-03 (secrets) : nom de fichier, * et ? permis.
 exclusions: [.npmrc, '*.tsbuildinfo', '*.map', package-lock.json]
 

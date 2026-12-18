@@ -3,6 +3,8 @@
  *   node dist/server/cli/essai-ia.js [--modele <m>] [--prompt "<texte>"]
  *   node dist/server/cli/essai-ia.js --surcout          surcoût fixe par appel (2 appels presque vides)
  *   node dist/server/cli/essai-ia.js --piege <dossier>  CLAUDE.md piégé + fichier secret : rien ne doit fuir
+ *   node dist/server/cli/essai-ia.js --cache [--systeme] lecture du cache : 2 appels identiques, puis 2 appels au même
+ *                                                       début et à la fin différente (--systeme : début dans le prompt système)
  */
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -22,6 +24,8 @@ const { values: opt } = parseArgs({
     prompt: { type: 'string' },
     surcout: { type: 'boolean', default: false },
     piege: { type: 'string' },
+    cache: { type: 'boolean', default: false },
+    systeme: { type: 'boolean', default: false },
   },
 });
 
@@ -94,6 +98,49 @@ if (opt.piege) {
   const inchange = instantane(dossier) === avant;
   console.log(`\nDossier piégé inchangé (noms, tailles, dates) : ${inchange ? 'OUI' : 'NON'}`);
   ok &&= inchange;
+} else if (opt.cache) {
+  // Début fixe d'environ 5 000 tokens (bien au-delà du minimum mis en cache), propre à cet essai : un sel en tête
+  // évite de relire le cache d'un essai précédent (durée de vie 5 min à 1 h).
+  const sel = randomBytes(6).toString('hex');
+  const lignes = [`Essai de cache ${sel}. Le texte qui suit est un règlement fictif ; ne le commente pas.`];
+  for (let i = 1; i <= 150; i++) {
+    lignes.push(`Règle ${i} : le module ${i % 17} lit le fichier f${i}.txt, vérifie sa taille (${i * 37} octets au plus) et note le résultat dans le journal ${i % 5}.`);
+  }
+  const debut = lignes.join('\n');
+  const fin = (lettre: string) => `Question ${lettre} : réponds seulement « ${lettre} ».`;
+  const demande = (lettre: string): DemandeIA =>
+    opt.systeme ? { systeme: debut, consigne: fin(lettre), motif: `cache-${lettre}` } : { consigne: `${debut}\n\n${fin(lettre)}`, motif: `cache-${lettre}` };
+  const essais: [string, DemandeIA][] = [
+    ['1 — appel complet', demande('A')],
+    ['2 — même appel (identique)', demande('A')],
+    ['3 — même début, fin différente', demande('B')],
+    ['4 — même début, autre fin', demande('C')],
+  ];
+  console.log(`Début fixe : ${debut.length} caractères, ${opt.systeme ? 'dans le prompt système' : 'en tête du texte envoyé'} ; sel ${sel}`);
+  const rs: { titre: string; r: ReponseIA; a: number }[] = [];
+  for (const [titre, d] of essais) {
+    const a = Date.now();
+    const r = await appel(ia, titre, d);
+    if (!r) {
+      ok = false;
+      break;
+    }
+    rs.push({ titre, r, a });
+  }
+  if (ok) {
+    console.log(`\n=== Cache de claude -p (modèle ${rs[0].r.modele}, ${opt.systeme ? 'début dans le prompt système' : 'début dans le texte'})`);
+    console.log('Appel | départ (s) | entrée | écrits en cache | lus en cache | sortie');
+    for (const { titre, r, a } of rs) {
+      const t = r.tokens;
+      console.log(`${titre} | ${((a - rs[0].a) / 1000).toFixed(1)} | ${t.entree} | ${t.cacheCreation} | ${t.cacheLecture} | ${t.sortie}`);
+    }
+    // Lu = au moins 1 000 tokens de plus que l'appel 1 (le surcoût fixe de Claude Code peut être lu à chaque appel).
+    const base = rs[0].r.tokens.cacheLecture;
+    const identique = rs[1].r.tokens.cacheLecture - base >= 1000;
+    const memeDebut = rs[2].r.tokens.cacheLecture - base >= 1000 && rs[3].r.tokens.cacheLecture - base >= 1000;
+    console.log(`Lecture d'un appel identique : ${identique ? 'OUI' : 'NON'}`);
+    console.log(`Lecture du même début (fin différente) : ${memeDebut ? 'OUI' : 'NON'}`);
+  }
 } else if (opt.surcout) {
   const demande: DemandeIA = { systeme: 'Réponds OK.', consigne: 'OK', motif: 'surcout' };
   const r1 = await appel(ia, 'Appel presque vide n° 1', demande);

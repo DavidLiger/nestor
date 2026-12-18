@@ -2,12 +2,14 @@
  * Machine de lot (L1-06) : de la demande de David à la demande de fusion, sur le moteur de L1-04.
  *
  *   preparer → plan → [valider-plan] → code ⟲ → p0 → p1 → [checklist] → fiche ⟲ → [valider-lot] → livrer → fin
+ *   (p0 : verrou des dépendances du profil si un déclencheur a changé, puis build)
  *   (entre crochets : attentes de David). Échecs : code ← p0/p1 (correction), code ← checklist KO,
  *   code ← validation refusée, plan ← plan refusé. Limites atteintes ou erreur : [bloque] → reprendre.
  *
  * Les données de travail (plan, compteurs, fichiers touchés…) sont dans le contexte de la tâche,
  * écrit avec la fin de chaque passage : une étape interrompue reprend depuis son début.
  */
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
@@ -25,9 +27,18 @@ import { git, racineDepot } from '../patchs/git.js';
 import { ecrireFicheLot, ErreurFormatNestor, ID, lireFicheLot, RUBRIQUES_FICHE, trouverLot, verifierNestor, type DossierNestor } from '../projets/formats.js';
 import { creerForge, depotDuRemote, type DemandeFusion, type Forge } from '../projets/forge.js';
 import { brancheLot, commiterLot, fichiersChanges, messageCommit, ouvrirLot, pousserLot } from '../projets/git-lot.js';
-import { chargerProfil, declarationsProfil, finsDeLigneNeufs, manquantsDetection, motifsExclus, type Profil } from '../projets/profils.js';
+import {
+  chargerProfil,
+  COMMANDE_VERROU,
+  declarationsProfil,
+  declencheursTouches,
+  finsDeLigneNeufs,
+  manquantsDetection,
+  motifsExclus,
+  type Profil,
+} from '../projets/profils.js';
 import { masquerSecrets } from '../projets/secrets.js';
-import { consigneCode, consigneFiche, consignePlan, type InfosLot, type Travail } from './consignes.js';
+import { consigneCode, consigneFiche, consignePlan, systemeLot, type InfosLot, type Travail } from './consignes.js';
 import { entetePlan, fichiersDuPlan, lireFicheIA, lirePlan, RUBRIQUES_IA, rubriquesDuPlan, type PlanLot } from './plan.js';
 import {
   arbreTravail,
@@ -129,6 +140,8 @@ export interface DonneesLot {
   /** Fichiers du plan touchés par les patchs : seuls fichiers du projet que le commit peut prendre. */
   touches: string[];
   portes: Partial<Record<Porte, ResumePorte>>;
+  /** Dernier verrou des dépendances réussi : empreinte des déclencheurs, fichiers de verrou (permis au commit). */
+  verrou?: { empreinte: string; fichiers: string[]; declencheurs: string[] };
   checklists: { lignes: LigneChecklist[]; ok: boolean; le: string }[];
   /** Décisions de David, dans l'ordre (pour la fiche). */
   decisions: string[];
@@ -206,6 +219,18 @@ function nestorDuLot(d: DonneesLot): DossierNestor {
 /** Fichiers que les patchs du lot peuvent toucher. */
 export const fichiersPermis = (d: DonneesLot): string[] => [...new Set([...(d.plan ? fichiersDuPlan(d.plan) : []), ...d.horsPlanAutorises])];
 
+/** Empreinte du contenu des déclencheurs du verrou (absent compris). */
+function empreinteDeclencheurs(dossier: string, declencheurs: readonly string[]): string {
+  const h = createHash('sha256');
+  for (const f of [...declencheurs].sort()) {
+    const chemin = path.join(dossier, ...f.split('/'));
+    h.update(`${f}\0`);
+    h.update(fs.existsSync(chemin) ? fs.readFileSync(chemin) : Buffer.from('(absent)'));
+    h.update('\0');
+  }
+  return h.digest('hex');
+}
+
 export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETAPES_LOT)[number], Gestionnaire> {
   const journal = deps.journal ?? (() => {});
   const profilDe = deps.profil ?? ((id: string) => chargerProfil(id));
@@ -261,6 +286,7 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
       module: d.module!,
       demande: d.entree.demande,
       constitution: lireLF(path.join(d.worktree!, '.nestor', 'CONSTITUTION.md')),
+      projetYaml: lireLF(path.join(d.worktree!, '.nestor', 'projet.yaml')),
       dossierLot: d.worktree!,
       plateformes: n.projet.capacites.plateformes,
     };
@@ -268,7 +294,10 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
 
   async function appelerIA(ctx: ContexteEtape, d: DonneesLot, n: DossierNestor, type: 'plan' | 'code' | 'fiche', consigne: string): Promise<ReponseIA> {
     fs.writeFileSync(path.join(ctx.dossierPreuves, 'consigne.txt'), consigne, 'utf8');
-    return deps.ia.appeler({ consigne, modele: n.projet.ia[type]?.modele ?? 'sonnet', motif: `${prefixeMotif(d.entree.projet, d.entree.lot, ctx.tache.id)}${ctx.etape}` });
+    // Prompt système : partie fixe du lot, la même à chaque étape (relue en cache) ; consigne : partie variable.
+    const systeme = systemeLot(infos(d, n));
+    fs.writeFileSync(path.join(ctx.dossierPreuves, 'systeme.txt'), systeme, 'utf8');
+    return deps.ia.appeler({ systeme, consigne, modele: n.projet.ia[type]?.modele ?? 'sonnet', motif: `${prefixeMotif(d.entree.projet, d.entree.lot, ctx.tache.id)}${ctx.etape}` });
   }
 
   /** Réponse refusée : relance du même appel, ou blocage après trop de refus de suite. */
@@ -301,7 +330,7 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
     const n = nestorDuLot(d);
     const lw = trouverLot(n.modules, e.lot)!;
     const fiche = n.lots.find((f) => f.entete.id === e.lot);
-    const origine = e.origine ?? fiche?.entete.origine;
+    const origine = e.origine ?? fiche?.entete.origine ?? lw.origine;
     if (lw.type === 'reprise' && !origine) return bloquer(d, `Lot ${e.lot} de type reprise : origine obligatoire (--origine <lot>)`, 'preparer');
     if (origine && (origine === e.lot || !trouverLot(n.modules, origine))) return bloquer(d, `Origine ${origine} inconnue de modules.yaml`, 'preparer');
     if (n.projet.profils.length !== 1) return bloquer(d, `Un seul profil de stack attendu (projet : ${n.projet.profils.join(', ')})`, 'preparer');
@@ -333,7 +362,6 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
     const relance = d.relance?.etape === 'plan' ? d.relance : undefined;
     const consigne = consignePlan({
       infos: infos(d, n),
-      projetYaml: lireLF(path.join(d.worktree!, '.nestor', 'projet.yaml')),
       carte: await carteDepot(d.worktree!),
       origine: d.origine ? { id: d.origine, fiche: ficheOrigine && fs.existsSync(ficheOrigine) ? lireLF(ficheOrigine) : null } : undefined,
       refus: d.refusPlan,
@@ -351,6 +379,11 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
     fs.writeFileSync(path.join(preuvesDuLot(d), `${nomPreuve(ctx)}.reponse.txt`), rep.texte, 'utf8');
     const lu = lirePlan(rep.texte, motifsExclus([profil]));
     if (!lu.ok) return relancer(d, 'plan', 'plan illisible ou invalide', '', lu.problemes, rep.texte);
+    const declencheurs = declencheursTouches(profil, fichiersDuPlan(lu.plan));
+    if (profil.verrou && lu.plan.dependances.length && !declencheurs.length) {
+      const probleme = `dependances annoncées sans fichier de dépendances dans fichiers (${profil.verrou.declencheurs.join(', ')})`;
+      return relancer(d, 'plan', 'plan invalide', '', [probleme], rep.texte);
+    }
 
     const fichier = path.join(d.worktree!, ...fichiersNestorDuLot(lot).fiche.split('/'));
     let texte: string;
@@ -373,7 +406,10 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
     d.consigneDavid = undefined;
     return {
       issue: 'ok',
-      sortie: { version: d.versionsPlan, fichiers: fichiersDuPlan(lu.plan), taches: lu.plan.taches.length, checklist: lu.plan.checklist.length },
+      sortie: {
+        version: d.versionsPlan, fichiers: fichiersDuPlan(lu.plan), taches: lu.plan.taches.length, checklist: lu.plan.checklist.length,
+        ...(declencheurs.length || lu.plan.dependances.length ? { dependances: { declencheurs, annoncees: lu.plan.dependances } } : {}),
+      },
       contexte: d,
     };
   });
@@ -567,11 +603,51 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
     }
   });
 
-  // ----- Portes : P0 build, P1 tests du plan (suite complète si le plan n'en a pas) -----
+  /** Échec d'une porte (ou du verrou) : retour au code avec le texte de l'erreur, ou blocage après trop de corrections. */
+  function echecPorte(d: DonneesLot, motif: string, enEchec: string, texteIA: string, sortie: Record<string, unknown>): ResultatEtape {
+    d.travail = { mode: 'correction', motif, texte: texteIA };
+    d.relance = undefined;
+    const max = deps.config().lots.correctionsPortes;
+    if (d.correctionsPortes >= max) {
+      return bloquer(d, `${enEchec} en échec après ${d.correctionsPortes} correction(s) : ${texteIA.slice(0, 1500)}`, 'code');
+    }
+    d.correctionsPortes++;
+    return { issue: 'echec', sortie: { ...sortie, correction: d.correctionsPortes }, contexte: d };
+  }
+
+  /**
+   * Verrou des dépendances (profil) : si un déclencheur touché par le lot a changé depuis le dernier verrou,
+   * commande verrou puis installation (le build voit les nouvelles dépendances). Rend un échec, ou undefined.
+   */
+  async function verrou(ctx: ContexteEtape, d: DonneesLot, profil: Profil): Promise<ResultatEtape | undefined> {
+    const v = profil.verrou;
+    const touches = v ? declencheursTouches(profil, d.touches) : [];
+    if (!v || !touches.length) return undefined;
+    const empreinte = empreinteDeclencheurs(d.worktree!, v.declencheurs);
+    if (d.verrou?.empreinte === empreinte) return undefined;
+    const executeur = new Executeur(declarationsProfil(profil, d.worktree!));
+    for (const commande of [COMMANDE_VERROU, 'installation']) {
+      const r = await executeur.executer(commande, preuvesDuLot(d), nomPreuve(ctx, commande));
+      if (r.statut !== 'ok') {
+        const motif = commande === COMMANDE_VERROU ? `la mise à jour du verrou des dépendances (déclencheurs : ${touches.join(', ')}) échoue` : "l'installation des dépendances échoue";
+        return echecPorte(d, motif, `Porte P0 (${commande})`, r.texteIA ?? '', { porte: 'P0', commande, statut: r.statut, code: r.code, dureeMs: r.dureeMs });
+      }
+    }
+    d.verrou = { empreinte, fichiers: [...v.fichiers], declencheurs: touches };
+    d.arbre = await arbreTravail(d.worktree!, d.entree.lot);
+    journal('INFO', `Lot ${d.entree.projet}/${d.entree.lot} : verrou des dépendances mis à jour (${v.fichiers.join(', ')})`);
+    return undefined;
+  }
+
+  // ----- Portes : P0 (verrou des dépendances si besoin) build, P1 tests du plan (suite complète si le plan n'en a pas) -----
   const porte = proteger('code', async (ctx, d) => {
     const nom = ctx.definition.porte as Porte;
     if (nom !== 'P0' && nom !== 'P1') throw new Error(`Porte inconnue : ${String(nom)}`);
     const profil = profilDe(d.profil!);
+    if (nom === 'P0') {
+      const echec = await verrou(ctx, d, profil);
+      if (echec) return echec;
+    }
     const tests = d.plan?.tests ?? [];
     const commande = nom === 'P0' ? 'build' : tests.length ? 'tests-cibles' : 'tests';
     const executeur = new Executeur(declarationsProfil(profil, d.worktree!, { fichiersCibles: tests }));
@@ -580,19 +656,15 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
       commande, statut: r.statut, code: r.code, dureeMs: r.dureeMs,
       preuve: path.relative(d.worktree!, r.fichierResultat).split(path.sep).join('/'),
     };
-    const sortie = { porte: nom, commande, statut: r.statut, code: r.code, dureeMs: r.dureeMs };
+    const sortie = {
+      porte: nom, commande, statut: r.statut, code: r.code, dureeMs: r.dureeMs,
+      ...(nom === 'P0' && d.verrou ? { verrou: d.verrou.fichiers } : {}),
+    };
     if (r.statut === 'ok') {
       if (nom === 'P1') setEtat(d, 'a-tester');
       return { issue: 'ok', sortie, contexte: d };
     }
-    d.travail = { mode: 'correction', motif: `la porte ${nom} (${commande}) échoue`, texte: r.texteIA ?? '' };
-    d.relance = undefined;
-    const max = deps.config().lots.correctionsPortes;
-    if (d.correctionsPortes >= max) {
-      return bloquer(d, `Porte ${nom} (${commande}) en échec après ${d.correctionsPortes} correction(s) : ${(r.texteIA ?? '').slice(0, 1500)}`, 'code');
-    }
-    d.correctionsPortes++;
-    return { issue: 'echec', sortie: { ...sortie, correction: d.correctionsPortes }, contexte: d };
+    return echecPorte(d, `la porte ${nom} (${commande}) échoue`, `Porte ${nom} (${commande})`, r.texteIA ?? '', sortie);
   });
 
   // ----- Fiche : appel IA (5 rubriques) + Preuves, Liens, Coût écrits par Nestor -----
@@ -618,7 +690,7 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
     const consigne = consigneFiche({
       infos: infos(d, n),
       plan,
-      diff: await diffDuLot(d.worktree!, arbre),
+      diff: await diffDuLot(d.worktree!, arbre, undefined, d.verrou?.fichiers ?? []),
       portes: portes || '(aucune)',
       checklists: checklists || '(aucun passage)',
       decisions: d.decisions.map((x) => `- ${x}`).join('\n'),
@@ -725,7 +797,8 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
     const suivi = deps.config().projets.find((p) => p.id === d.entree.projet);
     if (!suivi) return bloquer(d, `Projet ${d.entree.projet} absent de config.yaml`, 'livrer');
     d.livraison ??= {};
-    const touches = new Set(d.touches);
+    // Fichiers touchés par les patchs, fichiers de verrou mis à jour par Nestor, fichiers .nestor/ du lot.
+    const touches = new Set([...d.touches, ...(d.verrou?.fichiers ?? [])]);
     const permis = (f: string) => touches.has(f) || estFichierNestorDuLot(lot, f);
     if (!d.livraison.commit) {
       const changes = await fichiersChanges(dossier);

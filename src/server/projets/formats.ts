@@ -1,7 +1,7 @@
 /**
  * Formats du dossier .nestor/ d'un projet (lot L1-05) :
  *   .nestor/projet.yaml      nom, capacités, profils de stack, fournisseur IA par type de tâche
- *   .nestor/modules.yaml     modules (id, titre, dépendances) et leurs lots (id, titre, type, état)
+ *   .nestor/modules.yaml     modules (id, titre, dépendances) et leurs lots (id, titre, type, état, origine facultative)
  *   .nestor/CONSTITUTION.md  présence obligatoire, contenu libre
  *   .nestor/lots/<id>.md     en-tête YAML (entre deux lignes « --- ») puis les rubriques du lot (plan),
  *                            suivies, une fois le lot fait, des rubriques de sa fiche (L1-06)
@@ -57,7 +57,8 @@ export const schemaProjet = z
   })
   .strict();
 
-const schemaLotModule = z.object({ id, titre: texte, type: z.enum(TYPES_LOT), etat: z.enum(ETATS_LOT) }).strict();
+/** origine : lot repris ou corrigé (reprise, correctif), comme dans la fiche du lot. */
+const schemaLotModule = z.object({ id, titre: texte, type: z.enum(TYPES_LOT), etat: z.enum(ETATS_LOT), origine: id.optional() }).strict();
 const schemaModule = z
   .object({ id, titre: texte, dependances: z.array(id).default([]), lots: z.array(schemaLotModule).default([]) })
   .strict();
@@ -77,6 +78,12 @@ export const schemaModules = z
       }
     }
     for (const [i, mod] of m.modules.entries()) {
+      for (const [j, lot] of mod.lots.entries()) {
+        if (lot.origine === undefined) continue;
+        const ici = ['modules', i, 'lots', j, 'origine'];
+        if (!(TYPES_AVEC_ORIGINE as readonly string[]).includes(lot.type)) ctx.addIssue({ code: 'custom', path: ici, message: `origine sans objet pour un lot ${lot.type} (${TYPES_AVEC_ORIGINE.join(', ')} seulement)` });
+        else if (lot.origine === lot.id || !lots.has(lot.origine)) ctx.addIssue({ code: 'custom', path: ici, message: `origine ${lot.origine} inconnue` });
+      }
       for (const d of mod.dependances) {
         if (d === mod.id) ctx.addIssue({ code: 'custom', path: ['modules', i, 'dependances'], message: `${mod.id} dépend de lui-même` });
         else if (!ids.has(d)) ctx.addIssue({ code: 'custom', path: ['modules', i, 'dependances'], message: `dépendance inconnue : ${d}` });
@@ -230,6 +237,24 @@ export function changerEtatModules(texteYaml: string, idLot: string, etat: (type
   return texte;
 }
 
+/** modules.yaml avec l'origine du lot posée (reprise, correctif) ; le reste du texte est gardé. */
+export function changerOrigineModules(texteYaml: string, idLot: string, origine: string, fichier = 'modules.yaml'): string {
+  const avant = lireModules(texteYaml, fichier);
+  const doc = YAML.parseDocument(texteYaml.replace(/\r\n/g, '\n'));
+  let trouve = false;
+  avant.modules.forEach((m, i) =>
+    m.lots.forEach((l, j) => {
+      if (l.id !== idLot) return;
+      (doc.getIn(['modules', i, 'lots', j]) as YAML.YAMLMap).set('origine', origine);
+      trouve = true;
+    }),
+  );
+  if (!trouve) throw new ErreurFormatNestor([`${fichier} : lot ${idLot} absent`]);
+  const texte = doc.toString({ lineWidth: 0 });
+  if (trouverLot(lireModules(texte, fichier), idLot)?.origine !== origine) throw new ErreurFormatNestor([`${fichier} : origine du lot ${idLot} non posée`]);
+  return texte;
+}
+
 export interface DossierNestor {
   projet: Projet;
   modules: Modules;
@@ -295,6 +320,7 @@ export function verifierNestor(racineProjet: string): RapportNestor {
           }
         }
         if (e.origine && (e.origine === e.id || !trouverLot(modules, e.origine))) problemes.push(`${rel} : origine ${e.origine} inconnue de modules.yaml`);
+        if (l?.origine && e.origine && l.origine !== e.origine) problemes.push(`${rel} : origine « ${e.origine} », modules.yaml dit « ${l.origine} »`);
       }
       lots.push(fiche);
     }
