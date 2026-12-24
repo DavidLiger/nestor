@@ -20,7 +20,7 @@ test('connexion puis cadre de l\'interface', async ({ page }) => {
   // Barre du haut
   await expect(page.getByRole('heading', { name: 'Nestor' })).toBeVisible();
   await expect(page.getByText('ton majordome de dev')).toBeVisible();
-  await expect(page.getByLabel('Projet')).toBeVisible();
+  await expect(page.getByRole('combobox', { name: /Projet/ })).toBeVisible();
   await expect(page.getByLabel('Recherche globale')).toBeDisabled();
   await expect(page.getByText('Je suis au repos')).toBeVisible();
   await expect(page.getByRole('button', { name: /À faire pour moi/ })).toBeVisible();
@@ -35,17 +35,53 @@ test('onglets : trois cliquables, quatre grisés, zones vides ou lot en cours, c
   const nav = page.getByRole('navigation', { name: 'Onglets' });
   await expect(nav.getByRole('button')).toHaveText([/Accueil/, /Conception/, /Plan/, /Lot en cours/, /Architecture/, /Livraison/, /Documents/]);
 
-  await expect(page.getByText('construite en L1-07b2')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Prochaine action' })).toBeVisible();
   await nav.getByRole('button', { name: 'Plan' }).click();
   await expect(page.getByText('construite en L1-07d')).toBeVisible();
   await nav.getByRole('button', { name: /Lot en cours/ }).click();
-  await expect(page.getByText(/Aucun lot mené/)).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Lots menés' })).toBeVisible();
   await nav.getByRole('button', { name: 'Accueil' }).click();
 
   for (const nom of ['Conception', 'Architecture', 'Livraison', 'Documents']) {
     await expect(nav.getByRole('button', { name: nom })).toBeDisabled();
   }
   await expect(page.getByRole('complementary', { name: 'Widgets' })).toBeVisible();
+});
+
+test('accueil : prochaine action, projets, attentes, événements, puis vue gardée au rechargement', async ({ page }) => {
+  await seConnecter(page);
+  const bandeau = page.getByRole('region', { name: 'Prochaine action' });
+  await expect(bandeau).toContainText('Débloquer L-02');
+  await bandeau.getByRole('button', { name: 'Plus tard' }).click();
+  await expect(bandeau).toContainText('Valider L-03');
+  await bandeau.getByRole('button', { name: 'Plus tard' }).click();
+  await expect(bandeau).toContainText('Débloquer L-02');
+
+  const carte = page.getByRole('button', { name: 'Projet Projet de test' });
+  await expect(carte).toContainText('33');
+  await expect(carte).toContainText('3 lots · 1 validé · 0 à venir');
+  await expect(page.getByRole('region', { name: 'Nouveau projet' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'À faire pour moi' }).getByRole('button')).toHaveCount(2);
+  await expect(page.getByRole('region', { name: "Aujourd'hui" })).toContainText('L-02 : lot bloqué');
+  await expect(page.getByRole('region', { name: 'Cohérence du plan' })).toContainText('L1-07c');
+
+  await page.getByRole('combobox', { name: /Projet/ }).selectOption('essai');
+  await bandeau.getByRole('button', { name: 'Voir le blocage' }).click();
+  await expect(page.getByRole('heading', { name: 'Second lot' })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Second lot' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: /Projet/ })).toHaveValue('essai');
+});
+
+test('téléphone : « À faire pour moi » en premier', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seConnecter(page);
+  const aFaire = page.getByRole('region', { name: 'À faire pour moi' });
+  const bandeau = page.getByRole('region', { name: 'Prochaine action' });
+  await expect(aFaire).toBeVisible();
+  await expect(bandeau).toBeVisible();
+  expect((await aFaire.boundingBox())!.y).toBeLessThan((await bandeau.boundingBox())!.y);
 });
 
 test('la web app est installable (manifeste et service worker)', async ({ page, request }) => {

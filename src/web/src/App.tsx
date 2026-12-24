@@ -5,12 +5,10 @@ import { ColonneWidgets } from './composants/ColonneWidgets';
 import { Mascotte } from './composants/Mascotte';
 import { Onglets, type IdOnglet } from './composants/Onglets';
 import { ZoneVide } from './composants/ZoneVide';
+import { Accueil } from './pages/Accueil';
 import { LotEnCours } from './pages/LotEnCours';
-
-const ZONES: Partial<Record<IdOnglet, { titre: string; lot: string }>> = {
-  accueil: { titre: 'Accueil', lot: 'L1-07b2' },
-  plan: { titre: 'Plan', lot: 'L1-07d' },
-};
+import { useVersionEnAttente } from './saisie';
+import { garderVue, lireVue } from './vue';
 
 /** Date de construction de l'interface (vite.config.ts) : une nouvelle version publiée se voit ici. */
 const CONSTRUCTION = new Date(__CONSTRUCTION__).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
@@ -18,9 +16,16 @@ const CONSTRUCTION = new Date(__CONSTRUCTION__).toLocaleString('fr-FR', { dateSt
 /** Cadre de l'interface, affiché une fois connecté. */
 function Cadre({ onDeconnexion }: { onDeconnexion: () => void }) {
   const donnees = useDonnees();
-  const [onglet, setOnglet] = useState<IdOnglet>('accueil');
-  const [projet, setProjet] = useState('tous');
-  const zone = ZONES[onglet] ?? ZONES.accueil!;
+  const [vue, setVue] = useState(lireVue);
+  const { onglet, projet, lot } = vue;
+  const setProjet = useCallback((p: string) => setVue((v) => ({ ...v, projet: p })), []);
+  const setLot = useCallback((l: string | null) => setVue((v) => (v.lot === l ? v : { ...v, lot: l })), []);
+  // Changer d'onglet à la main reprend le lot par défaut (les attentes d'abord).
+  const setOnglet = (o: IdOnglet) => setVue((v) => ({ ...v, onglet: o, lot: o === v.onglet ? v.lot : null }));
+  const ouvrirLot = (p: string, l: string) =>
+    setVue((v) => ({ onglet: 'lot', projet: v.projet === 'tous' || v.projet === p ? v.projet : 'tous', lot: `${p}/${l}` }));
+  const versionEnAttente = useVersionEnAttente();
+  useEffect(() => garderVue(vue), [vue]);
 
   useEffect(() => {
     if (donnees.nonConnecte) onDeconnexion();
@@ -31,21 +36,47 @@ function Cadre({ onDeconnexion }: { onDeconnexion: () => void }) {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <BarreHaut donnees={donnees} projet={projetValide} onProjet={setProjet} onDeconnexion={onDeconnexion} />
+      <BarreHaut
+        donnees={donnees}
+        projet={projetValide}
+        onProjet={setProjet}
+        onDeconnexion={onDeconnexion}
+        onAFaire={() => {
+          setOnglet('accueil');
+          setTimeout(() => document.getElementById('a-faire')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 100);
+        }}
+      />
       <Onglets courant={onglet} onChoisir={setOnglet} pastilles={{ lot: donnees.attentes.length > 0 }} />
+      {versionEnAttente && (
+        <div role="note" className="flex flex-wrap items-center justify-center" style={{ gap: 12, padding: '10px 24px', background: '#FDF0E1', color: '#9A4A0B', fontSize: 14 }}>
+          Nouvelle version prête : je la prendrai quand ta saisie sera envoyée ou effacée.
+          <button type="button" onClick={() => window.location.reload()} style={{ padding: '6px 12px', borderRadius: 10, border: '1px solid #D6CFBF', background: '#FFFFFF', color: '#1C1F26', fontFamily: 'inherit', fontSize: 13 }}>
+            Recharger maintenant
+          </button>
+        </div>
+      )}
       <main
         className="mx-auto box-border flex w-full flex-wrap items-start"
         style={{ maxWidth: 1360, padding: '28px 24px', gap: 24 }}
       >
         {onglet === 'lot' ? (
-          <LotEnCours projet={projetValide} tic={donnees.tic} onNonConnecte={onDeconnexion} />
-        ) : (
+          <LotEnCours projet={projetValide} choix={lot} onChoisir={setLot} tic={donnees.tic} onNonConnecte={onDeconnexion} />
+        ) : onglet === 'plan' ? (
           <>
             <div className="flex min-w-0 flex-col" style={{ flex: '999 1 640px', gap: 22 }}>
-              <ZoneVide titre={zone.titre} lot={zone.lot} />
+              <ZoneVide titre="Plan" lot="L1-07d" />
             </div>
             <ColonneWidgets />
           </>
+        ) : (
+          <Accueil
+            projet={projetValide}
+            nomProjet={donnees.projets.find((p) => p.id === projetValide)?.nom}
+            tic={donnees.tic}
+            projetsSuivis={donnees.projets.map((p) => p.id).join(',')}
+            onOuvrirLot={ouvrirLot}
+            onNonConnecte={onDeconnexion}
+          />
         )}
       </main>
       <footer className="text-center" style={{ padding: '0 24px 20px', fontSize: 12, color: '#8A93A6' }}>

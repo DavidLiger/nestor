@@ -6,7 +6,7 @@ modules:
     lots:
       - { id: L1-07a, titre: Squelette de l'interface, type: nouveau, etat: valide }
       - { id: L1-07b1, titre: Lot en cours et décisions, type: nouveau, etat: valide }
-      - { id: L1-07b2, titre: Accueil, type: nouveau, etat: a-venir }
+      - { id: L1-07b2, titre: Accueil, type: nouveau, etat: valide }
       - { id: L1-07d, titre: Onglet Plan et fiche de lot, type: nouveau, etat: a-venir }
   - id: LOTS
     titre: Machine de lot

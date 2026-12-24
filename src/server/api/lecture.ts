@@ -30,7 +30,7 @@ const entreeDe = (t: Tache): EntreeTache => {
 const resumeTache = (t: Tache) => ({ id: t.id, machine: t.machine, etape: t.etape, etat: t.etat, issue: t.issue });
 
 /** Tâche n / total, seulement si le contexte de la tâche les donne. */
-function avancement(t: Tache): { n?: number; total?: number } {
+export function avancement(t: Tache): { n?: number; total?: number } {
   const c = t.contexte as { travail?: { mode?: unknown; index?: unknown }; plan?: { taches?: unknown } } | null;
   const index = c?.travail?.mode === 'tache' ? c.travail.index : undefined;
   const taches = c?.plan?.taches;

@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { secureHeaders } from 'hono/secure-headers';
 import { serveStatic } from '@hono/node-server/serve-static';
+import { routesAccueil } from './api/accueil.js';
 import { routesFlux } from './api/flux.js';
 import { routesLecture } from './api/lecture.js';
 import { routesLots, type Decideur } from './api/lots.js';
@@ -122,6 +123,9 @@ export function creerApp({ donnees, dossierWeb, version, journal, cookie = COOKI
       }),
     }),
   );
+
+  // Accueil : projets, attentes, travail en cours, événements du jour.
+  app.route('/api', routesAccueil({ file: fileLecture, config: () => lireConfig(donnees) }));
 
   // Flux des changements (SSE) : l'interface relit ce qui a changé.
   app.route(

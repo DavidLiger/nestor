@@ -13,11 +13,14 @@ import '@fontsource/jetbrains-mono/500.css';
 import { registerSW } from 'virtual:pwa-register';
 import { App } from './App';
 import './index.css';
+import { demanderRechargement } from './saisie';
 
 // Service worker : une nouvelle version publiée est cherchée au retour sur l'appli et chaque minute ;
-// trouvée, elle s'installe et la page se recharge d'elle-même (registerType autoUpdate), sans effacer les données du site.
+// trouvée, elle s'installe et la page se recharge d'elle-même (registerType autoUpdate), sans effacer les données du site ;
+// pendant une saisie, le rechargement attend (saisie.ts).
 registerSW({
   immediate: true,
+  onNeedReload: demanderRechargement,
   onRegisteredSW(_url, enregistrement) {
     if (!enregistrement) return;
     const chercher = () => {

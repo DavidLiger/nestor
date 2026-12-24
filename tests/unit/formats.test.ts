@@ -34,7 +34,7 @@ describe('formats .nestor/', { timeout: 30_000 }, () => {
     expect(lireProjet(PROJET).ia.code).toEqual({ fournisseur: 'claude-cli', modele: 'sonnet' });
     expect(problemes(() => lireProjet(PROJET + 'inconnu: 1\n')).join()).toMatch(/inconnu/);
     expect(problemes(() => lireProjet(PROJET.replace('profils: [typescript]', 'profils: []'))).join()).toMatch(/profils/);
-    expect(problemes(() => lireProjet(PROJET.replace('fournisseur: claude-cli, modele: opus', 'fournisseur: autre, modele: opus'))).join()).toMatch(/ia\.plan\.fournisseur/);
+    expect(problemes(() => lireProjet(PROJET.replace('fournisseur: claude-cli, modele: sonnet', 'fournisseur: autre, modele: sonnet'))).join()).toMatch(/ia\.plan\.fournisseur/);
     expect(problemes(() => lireProjet('nom: [')).join()).toMatch(/YAML illisible/);
   });
 

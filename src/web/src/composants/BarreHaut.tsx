@@ -8,9 +8,10 @@ interface Props {
   projet: string;
   onProjet: (id: string) => void;
   onDeconnexion: () => void;
+  onAFaire: () => void;
 }
 
-export function BarreHaut({ donnees, projet, onProjet, onDeconnexion }: Props) {
+export function BarreHaut({ donnees, projet, onProjet, onDeconnexion, onAFaire }: Props) {
   const travaille = !!donnees.etat && !donnees.etat.auRepos && !!donnees.etat.travail;
   return (
     <header
@@ -105,6 +106,7 @@ export function BarreHaut({ donnees, projet, onProjet, onDeconnexion }: Props) {
 
       <button
         type="button"
+        onClick={onAFaire}
         className="flex items-center gap-2"
         style={{
           padding: '9px 14px',

@@ -100,7 +100,7 @@ export const FICHIERS_BAC_A_SABLE: Record<string, string> = {
     '  taille: petite',
     'profils: [typescript]',
     'ia:',
-    '  plan: { fournisseur: claude-cli, modele: opus }',
+    '  plan: { fournisseur: claude-cli, modele: sonnet }',
     '  code: { fournisseur: claude-cli, modele: sonnet }',
     '  fiche: { fournisseur: claude-cli, modele: sonnet }',
     '',

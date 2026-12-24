@@ -10,6 +10,6 @@ capacites:
   taille: moyenne
 profils: [typescript]
 ia:
-  plan: { fournisseur: claude-cli, modele: opus }
+  plan: { fournisseur: claude-cli, modele: sonnet }
   code: { fournisseur: claude-cli, modele: sonnet }
   fiche: { fournisseur: claude-cli, modele: sonnet }

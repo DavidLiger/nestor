@@ -21,6 +21,7 @@ import {
   type LotMene,
   type VueLot,
 } from '../lot';
+import { useSaisie } from '../saisie';
 
 const GRIS = '#555D6B';
 const TEXTE = '#3F4652';
@@ -137,6 +138,7 @@ type Envoyer = (d: Omit<Decision, 'tache' | 'etape'>) => Promise<boolean>;
 
 function PlanAValider({ v, envoyer, occupe }: { v: VueLot; envoyer: Envoyer; occupe: boolean }) {
   const [commentaire, setCommentaire] = useState('');
+  useSaisie(commentaire !== '');
   const p = v.plan;
   if (!p) return <p className="m-0 text-sm">Plan absent.</p>;
   return (
@@ -212,6 +214,7 @@ function Checklist({ v, envoyer, occupe }: { v: VueLot; envoyer: Envoyer; occupe
   const lignes = v.plan?.checklist ?? [];
   const [reponses, setReponses] = useState<Record<number, { ok?: boolean; commentaire: string }>>({});
   const r = (n: number) => reponses[n] ?? { commentaire: '' };
+  useSaisie(Object.keys(reponses).length > 0);
   const changer = (n: number, p: Partial<{ ok: boolean; commentaire: string }>) => setReponses((x) => ({ ...x, [n]: { ...r(n), ...p } }));
   const complet = lignes.every((_, i) => r(i + 1).ok !== undefined && (r(i + 1).ok || r(i + 1).commentaire.trim()));
   const nbOk = lignes.filter((_, i) => r(i + 1).ok === true).length;
@@ -274,6 +277,7 @@ function Checklist({ v, envoyer, occupe }: { v: VueLot; envoyer: Envoyer; occupe
 
 function AvecCommentaire(props: { libelle: string; oui: string; non: string; nonObligatoire?: boolean; confirmerNon?: string; envoyer: Envoyer; occupe: boolean }) {
   const [commentaire, setCommentaire] = useState('');
+  useSaisie(commentaire !== '');
   const nonPossible = !props.occupe && (!props.nonObligatoire || !!commentaire.trim());
   return (
     <>
@@ -529,14 +533,16 @@ function WidgetDecision({ v, envoyer, annuler, occupe }: { v: VueLot; envoyer: E
 interface Props {
   /** Projet choisi dans la barre du haut (« tous » : tous les projets). */
   projet: string;
+  /** Lot choisi (« projet/lot ») ; null : le premier (attentes d'abord). */
+  choix: string | null;
+  onChoisir: (cle: string) => void;
   /** Change à chaque événement du flux : la page relit. */
   tic: number;
   onNonConnecte: () => void;
 }
 
-export function LotEnCours({ projet, tic, onNonConnecte }: Props) {
+export function LotEnCours({ projet, choix, onChoisir, tic, onNonConnecte }: Props) {
   const [lots, setLots] = useState<LotMene[] | null>(null);
-  const [choix, setChoix] = useState<string | null>(null);
   const [vue, setVue] = useState<VueLot | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [occupe, setOccupe] = useState(false);
@@ -602,6 +608,7 @@ export function LotEnCours({ projet, tic, onNonConnecte }: Props) {
       </Carte>
     );
 
+  // Dès qu'on touche au lot affiché, il reste affiché (et il est repris après un rechargement).
   const v = vue && vue.projet.id === courant.projet && vue.lot.id === courant.lot ? vue : null;
   const envoyer: Envoyer = (d) => (v?.tache ? agir(() => envoyerDecision(v.projet.id, v.lot.id, { ...d, tache: v.tache!.id, etape: v.tache!.etape })) : Promise.resolve(false));
   const annuler = () => v && void agir(() => annulerLeLot(v.projet.id, v.lot.id));
@@ -622,7 +629,7 @@ export function LotEnCours({ projet, tic, onNonConnecte }: Props) {
                 key={cle(l)}
                 type="button"
                 aria-current={actif ? 'true' : undefined}
-                onClick={() => setChoix(cle(l))}
+                onClick={() => onChoisir(cle(l))}
                 style={{ padding: '6px 12px', borderRadius: 16, border: `1px solid ${actif ? '#1E2A44' : BORD}`, background: actif ? '#1E2A44' : '#FFFFFF', color: actif ? '#FFFFFF' : '#1C1F26', fontSize: 13, fontWeight: 600, fontFamily: 'inherit' }}
               >
                 {l.lot}
@@ -638,7 +645,7 @@ export function LotEnCours({ projet, tic, onNonConnecte }: Props) {
           <span style={{ fontSize: 14, color: GRIS }}>Lecture…</span>
         </Carte>
       ) : (
-        <>
+        <div className="flex w-full flex-col" style={{ gap: 20 }} onPointerDownCapture={() => onChoisir(cle(courant))} onInputCapture={() => onChoisir(cle(courant))}>
           <div className="flex flex-wrap items-end" style={{ gap: 12 }}>
             <div className="flex flex-col" style={{ flex: '1 1 400px', gap: 6 }}>
               <span style={{ fontSize: 13, color: GRIS }}>{[v.projet.nom, v.lot.module, v.lot.id].filter(Boolean).join(' › ')}</span>
@@ -667,7 +674,7 @@ export function LotEnCours({ projet, tic, onNonConnecte }: Props) {
               <WidgetDecision v={v} envoyer={envoyer} annuler={annuler} occupe={occupe} />
             </aside>
           </div>
-        </>
+        </div>
       )}
     </div>
   );
