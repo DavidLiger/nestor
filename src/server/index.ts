@@ -23,8 +23,17 @@ try {
 }
 if (!config.motDePasse) journal('ALERTE', 'Aucun mot de passe défini : lancer definir-mot-de-passe.cmd');
 
-const { app, fermer } = creerApp({ donnees, dossierWeb, version, journal, cookie: nomCookie(config.port) });
 const moteur = creerMoteurNestor(donnees, { config, journal });
+// L'interface lit la file du moteur et lui donne les décisions de David (API des décisions).
+const { app, fermer } = creerApp({
+  donnees,
+  dossierWeb,
+  version,
+  journal,
+  cookie: nomCookie(config.port),
+  file: moteur.file,
+  decider: (id, oui, commentaire, details) => moteur.decider(id, oui, commentaire, details),
+});
 const fichierPid = path.join(donnees, 'etat', 'nestor.pid');
 
 const serveur = serve({ fetch: app.fetch, hostname: HOTE, port: config.port }, (info) => {

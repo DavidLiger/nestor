@@ -6,11 +6,14 @@ import { secureHeaders } from 'hono/secure-headers';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { routesFlux } from './api/flux.js';
 import { routesLecture } from './api/lecture.js';
+import { routesLots, type Decideur } from './api/lots.js';
 import { lireConfig } from './config.js';
 import { Etat } from './etat.js';
 import type { Journal } from './journal.js';
 import { verifierMotDePasse } from './motdepasse.js';
 import { FileTaches } from './moteur/file.js';
+import type { Forge } from './projets/forge.js';
+import type { ContexteLot } from './projets/git-lot.js';
 
 const COOKIE = 'nestor_session';
 const PORT_DEFAUT = 4317;
@@ -32,9 +35,13 @@ export type OptionsApp = {
   cookie?: string;
   /** File des tâches du serveur ; absente : une connexion de lecture propre à l'application. */
   file?: FileTaches;
+  /** Décisions de David données au moteur du serveur (API des décisions) ; absent : décisions refusées. */
+  decider?: Decideur;
+  /** Retour arrière Git d'un lot annulé (remplaçable dans les tests). */
+  annulerGit?: (c: ContexteLot, f: Forge | null) => Promise<string[]>;
 };
 
-export function creerApp({ donnees, dossierWeb, version, journal, cookie = COOKIE, file }: OptionsApp) {
+export function creerApp({ donnees, dossierWeb, version, journal, cookie = COOKIE, file, decider, annulerGit }: OptionsApp) {
   const etat = new Etat(donnees);
   const fileLecture = file ?? new FileTaches(donnees);
   const demarreLe = new Date();
@@ -131,9 +138,18 @@ export function creerApp({ donnees, dossierWeb, version, journal, cookie = COOKI
     }),
   );
 
+  // Lots de l'écran « Lot en cours » : vue d'un lot, décisions de David, annulation.
+  app.route('/api', routesLots({ file: fileLecture, config: () => lireConfig(donnees), etat, donnees, decider, annulerGit, journal }));
+
   app.all('/api/*', (c) => c.json({ erreur: 'Introuvable.' }, 404));
 
   // Interface (web app construite par Vite) ; repli sur index.html pour les routes de l'interface.
+  // index.html, le service worker et son script d'enregistrement ne sont jamais gardés en cache HTTP :
+  // une nouvelle version publiée est vue au prochain contrôle du service worker.
+  app.use('/*', async (c, suite) => {
+    await suite();
+    if (/^\/(index\.html|sw\.js|registerSW\.js|workbox-[^/]*\.js|manifest\.webmanifest)?$/.test(c.req.path)) c.res.headers.set('Cache-Control', 'no-cache');
+  });
   app.use('/*', serveStatic({ root: dossierWeb }));
   app.get('*', (c) => {
     const index = path.join(dossierWeb, 'index.html');

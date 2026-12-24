@@ -12,16 +12,17 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 import { lireConfig } from '../config.js';
 import { Etat } from '../etat.js';
-import { lireDonneesLot, MACHINE_LOT, NOM_MACHINE_LOT, prefixeMotif, problemesChecklist, schemaEntreeLot, type DonneesLot, type LigneChecklist } from '../lots/machine.js';
+import { preparerDecision, tacheDuLot } from '../lots/decisions.js';
+import { lireDonneesLot, MACHINE_LOT, NOM_MACHINE_LOT, prefixeMotif, schemaEntreeLot, type DonneesLot, type LigneChecklist } from '../lots/machine.js';
 import type { PlanLot } from '../lots/plan.js';
-import type { Passage, Tache } from '../moteur/file.js';
+import { resumeSortie } from '../lots/vue.js';
+import type { Tache } from '../moteur/file.js';
 import type { EtapeAttente } from '../moteur/machine.js';
 import { creerMoteurNestor } from '../moteur/nestor.js';
 import { lireFicheLot, trouverLot, verifierNestor, ErreurFormatNestor } from '../projets/formats.js';
 import type { Forge } from '../projets/forge.js';
 import { annulerLot, etatLot } from '../projets/git-lot.js';
 import { chargerProfil, declencheursTouches, type Profil } from '../projets/profils.js';
-import { masquerSecrets } from '../projets/secrets.js';
 
 export interface OptionsLots {
   donnees: string;
@@ -36,13 +37,6 @@ export interface OptionsLots {
 const heure = () => new Date().toLocaleTimeString('fr-FR');
 const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const nb = (x: number) => x.toLocaleString('fr-FR');
-
-function tacheDuLot(o: OptionsLots, liste: Tache[]): Tache | undefined {
-  return liste.find((t) => {
-    const e = t.entree as { projet?: string; lot?: string } | null;
-    return t.machine === NOM_MACHINE_LOT && e?.projet === o.projet && e?.lot === o.lot;
-  });
-}
 
 async function nestorRepond(donnees: string): Promise<boolean> {
   try {
@@ -84,19 +78,6 @@ export function lignesPlan(p: PlanLot, version: number, profil?: Profil): string
 const lignesChecklist = (p: PlanLot) =>
   p.checklist.flatMap((c, i) => [`  ${i + 1}. Préparation : ${c.preparation}`, `     Manipulation : ${c.manipulation}`, `     Résultat attendu : ${c.attendu}`]);
 
-function resumeSortie(p: Passage): string {
-  const s = (p.sortie ?? {}) as Record<string, unknown>;
-  const parties: string[] = [];
-  for (const cle of ['statut', 'commande', 'version', 'fichiers', 'verrou', 'dependances', 'besoins', 'chemins', 'refus', 'raison', 'tokens', 'decision', 'commentaire', 'reprise']) {
-    const v = s[cle];
-    if (v === undefined || v === null || v === '') continue;
-    parties.push(`${cle} ${Array.isArray(v) ? v.join(', ') : typeof v === 'object' ? JSON.stringify(v) : String(v)}`);
-  }
-  const demande = s.demande as { numero?: number; url?: string } | undefined;
-  if (demande?.url) parties.push(`demande #${demande.numero} ${demande.url}`);
-  return masquerSecrets(parties.join(' ; ')).slice(0, 400);
-}
-
 export class OutilLots {
   private readonly moteur;
   private readonly etat: Etat;
@@ -112,7 +93,7 @@ export class OutilLots {
   }
 
   tache(): Tache | undefined {
-    return tacheDuLot(this.o, this.moteur.file.liste(1000));
+    return tacheDuLot(this.moteur.file, this.o.projet, this.o.lot);
   }
 
   private exiger(): Tache {
@@ -215,17 +196,12 @@ export class OutilLots {
   /** Décision de David ; checklist : lignes « n=ok » ou « n=ko:commentaire » (oui seul : tout OK). */
   decider(oui: boolean, commentaire: string, checklist: string[] = []): void {
     const t = this.exiger();
-    if (t.etat !== 'attente') throw new Error(`Tâche ${t.id} : pas en attente (${t.etat}, étape ${t.etape})`);
-    let details: LigneChecklist[] | undefined;
-    if (t.etape === 'checklist') {
-      const d = lireDonneesLot(t);
-      details = checklist.length ? lireChecklist(checklist) : oui ? d.plan!.checklist.map((_, i) => ({ n: i + 1, ok: true, commentaire: '' })) : [];
-      const p = problemesChecklist(d.plan!, details);
-      if (p.length) throw new Error(`Checklist : ${p.join(' ; ')}`);
-      const tousOk = details.every((l) => l.ok);
-      if (tousOk !== oui) throw new Error(`Checklist : « ${oui ? 'oui' : 'non'} » ne va pas avec les lignes (${tousOk ? 'toutes OK' : 'au moins un KO'})`);
-    } else if (checklist.length) throw new Error('--checklist seulement pour la checklist');
-    if (!oui && !commentaire.trim() && (t.etape === 'valider-plan' || t.etape === 'valider-lot')) throw new Error('non : commentaire obligatoire (--commentaire)');
+    const lignes = lireChecklist(checklist);
+    // Messages propres à la ligne de commande ; les autres contrôles sont ceux de l'interface (preparerDecision).
+    if (t.etat === 'attente' && lignes.length && t.etape !== 'checklist') throw new Error('--checklist seulement pour la checklist');
+    if (t.etat === 'attente' && !oui && !commentaire.trim() && (t.etape === 'valider-plan' || t.etape === 'valider-lot'))
+      throw new Error('non : commentaire obligatoire (--commentaire)');
+    const details = preparerDecision(t, oui, commentaire, lignes);
     this.moteur.decider(t.id, oui, commentaire, details);
     this.o.log(`${heure()} Décision donnée : ${t.etape} → ${oui ? 'oui' : 'non'}${commentaire ? ` (${commentaire})` : ''}${details ? ` ; checklist ${details.map((l) => `${l.n}=${l.ok ? 'OK' : `KO:${l.commentaire}`}`).join(' ')}` : ''}`);
   }

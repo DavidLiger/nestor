@@ -1,7 +1,7 @@
 /**
  * API de lecture de l'interface (générique, lecture seule : GET seulement).
  * Elle rend les projets suivis, les lots de chaque projet avec leur état et l'étape de leur tâche,
- * les attentes de David et ce que fait le travailleur. Aucune décision ici (L1-07b).
+ * les attentes de David et ce que fait le travailleur. Aucune décision ici (décisions : api/lots.ts).
  */
 import { Hono } from 'hono';
 import type { Config } from '../config.js';
@@ -38,7 +38,7 @@ function avancement(t: Tache): { n?: number; total?: number } {
   return {};
 }
 
-async function lireNestor(dossier: string) {
+export async function lireNestor(dossier: string) {
   let racine = dossier;
   try {
     racine = await racineDepot(dossier);
@@ -53,7 +53,7 @@ async function lireNestor(dossier: string) {
   }
 }
 
-interface LotLu {
+export interface LotLu {
   id: string;
   titre: string;
   type: string;
@@ -61,7 +61,7 @@ interface LotLu {
   module: string;
 }
 
-function lotsDe(modules: unknown): LotLu[] {
+export function lotsDe(modules: unknown): LotLu[] {
   const liste = Array.isArray(modules) ? modules : ((modules as { modules?: unknown[] } | null)?.modules ?? []);
   const lots: LotLu[] = [];
   for (const m of liste as { id?: string; lots?: Record<string, unknown>[] }[]) {

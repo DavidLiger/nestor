@@ -5,6 +5,8 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
   root: 'src/web',
+  // Date de construction, affichée en bas de l'interface : une nouvelle version publiée se reconnaît.
+  define: { __CONSTRUCTION__: JSON.stringify(new Date().toISOString()) },
   build: { outDir: '../../dist/web', emptyOutDir: true },
   server: {
     host: '127.0.0.1',
@@ -16,7 +18,8 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      injectRegister: 'script-defer',
+      // Enregistrement par src/web/src/main.tsx (virtual:pwa-register) : contrôle des mises à jour et rechargement.
+      injectRegister: false,
       includeAssets: ['icone.svg'],
       manifest: {
         name: 'Nestor',
@@ -26,8 +29,8 @@ export default defineConfig({
         start_url: '/',
         scope: '/',
         display: 'standalone',
-        background_color: '#0f172a',
-        theme_color: '#0f172a',
+        background_color: '#F7F5F0',
+        theme_color: '#1E2A44',
         icons: [
           { src: 'icone-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icone-512.png', sizes: '512x512', type: 'image/png' },
@@ -37,6 +40,10 @@ export default defineConfig({
       workbox: {
         // L'API n'est jamais servie par le service worker.
         navigateFallbackDenylist: [/^\/api\//],
+        // Nouvelle version : active tout de suite et prend la main sur les pages ouvertes.
+        skipWaiting: true,
+        clientsClaim: true,
+        cleanupOutdatedCaches: true,
       },
     }),
   ],

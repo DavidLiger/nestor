@@ -5,7 +5,7 @@
  *   projet.js reconnaitre <projet>
  *   projet.js lot rattacher <projet> <lot> <origine>   origine d'une reprise (ou d'un correctif) dans modules.yaml et sa fiche,
  *                                                      sur la copie principale (à commiter ensuite)
- *   projet.js lot ouvrir|commit|pousser|mr|etat|annuler <projet> <lot>
+ *   projet.js lot ouvrir|commit|pousser|mr|etat|annuler <projet> <lot>   (annuler : termine aussi la tâche du lot en attente)
  *   projet.js lot commande <projet> <lot> <installation|build|tests|tests-cibles|lancement> [fichiers…]
  *   projet.js lot essai-fichier <projet> <lot> <chemin>    rend un FICHIER (comme l'IA) : ligne ajoutée, ou fichier neuf
  *   projet.js lot lancer|voir|decider|suivre <projet> <lot> …  machine de lot (L1-06), voir cli/lots.ts
@@ -16,8 +16,10 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { dossierDonnees } from '../chemins.js';
 import { ecrireCleConfig, lireConfig, type ProjetSuivi } from '../config.js';
+import { annulerLotEtTache } from '../lots/decisions.js';
 import { ecrireOrigineLot } from '../lots/travail.js';
 import { Executeur } from '../moteur/commandes.js';
+import { FileTaches } from '../moteur/file.js';
 import { appliquerReponse } from '../patchs/application.js';
 import { extraire } from '../patchs/extraction.js';
 import { MARQUEUR } from '../patchs/format.js';
@@ -26,7 +28,6 @@ import { creerBacASable } from '../projets/bac-a-sable.js';
 import { controlerIgnores, ErreurFormatNestor, ID, TYPES_AVEC_ORIGINE, trouverLot, verifierNestor, type DossierNestor } from '../projets/formats.js';
 import { creerForge } from '../projets/forge.js';
 import {
-  annulerLot,
   branchePrincipale,
   brancheLot,
   commiterLot,
@@ -311,9 +312,16 @@ async function actionLot(action: string, c: ContexteLot, suivi: ProjetSuivi, res
       return true;
     }
     case 'annuler': {
-      const etapes = await annulerLot(c, forge);
-      log(`${c.lot} : retour arrière fait`);
-      for (const e of etapes) log(`  - ${e}`);
+      // Tâche du lot en attente terminée (compteur « À faire pour moi » à jour par le flux), puis retour arrière Git.
+      const file = new FileTaches(donnees);
+      try {
+        const r = await annulerLotEtTache({ file, contexte: c, forge });
+        log(`${c.lot} : retour arrière fait`);
+        if (r.tache) log(`  - tâche ${r.tache} du lot terminée (plus en attente)`);
+        for (const e of r.etapes) log(`  - ${e}`);
+      } finally {
+        file.fermer();
+      }
       return true;
     }
     default:

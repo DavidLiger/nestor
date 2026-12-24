@@ -5,12 +5,15 @@ import { ColonneWidgets } from './composants/ColonneWidgets';
 import { Mascotte } from './composants/Mascotte';
 import { Onglets, type IdOnglet } from './composants/Onglets';
 import { ZoneVide } from './composants/ZoneVide';
+import { LotEnCours } from './pages/LotEnCours';
 
 const ZONES: Partial<Record<IdOnglet, { titre: string; lot: string }>> = {
-  accueil: { titre: 'Accueil', lot: 'L1-07b' },
+  accueil: { titre: 'Accueil', lot: 'L1-07b2' },
   plan: { titre: 'Plan', lot: 'L1-07d' },
-  lot: { titre: 'Lot en cours', lot: 'L1-07b' },
 };
+
+/** Date de construction de l'interface (vite.config.ts) : une nouvelle version publiée se voit ici. */
+const CONSTRUCTION = new Date(__CONSTRUCTION__).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
 
 /** Cadre de l'interface, affiché une fois connecté. */
 function Cadre({ onDeconnexion }: { onDeconnexion: () => void }) {
@@ -34,11 +37,20 @@ function Cadre({ onDeconnexion }: { onDeconnexion: () => void }) {
         className="mx-auto box-border flex w-full flex-wrap items-start"
         style={{ maxWidth: 1360, padding: '28px 24px', gap: 24 }}
       >
-        <div className="flex min-w-0 flex-col" style={{ flex: '999 1 640px', gap: 22 }}>
-          <ZoneVide titre={zone.titre} lot={zone.lot} />
-        </div>
-        <ColonneWidgets />
+        {onglet === 'lot' ? (
+          <LotEnCours projet={projetValide} tic={donnees.tic} onNonConnecte={onDeconnexion} />
+        ) : (
+          <>
+            <div className="flex min-w-0 flex-col" style={{ flex: '999 1 640px', gap: 22 }}>
+              <ZoneVide titre={zone.titre} lot={zone.lot} />
+            </div>
+            <ColonneWidgets />
+          </>
+        )}
       </main>
+      <footer className="text-center" style={{ padding: '0 24px 20px', fontSize: 12, color: '#8A93A6' }}>
+        Interface construite le {CONSTRUCTION}
+      </footer>
     </div>
   );
 }

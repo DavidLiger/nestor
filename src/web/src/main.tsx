@@ -10,8 +10,25 @@ import '@fontsource/space-grotesk/600.css';
 import '@fontsource/space-grotesk/700.css';
 import '@fontsource/jetbrains-mono/400.css';
 import '@fontsource/jetbrains-mono/500.css';
+import { registerSW } from 'virtual:pwa-register';
 import { App } from './App';
 import './index.css';
+
+// Service worker : une nouvelle version publiée est cherchée au retour sur l'appli et chaque minute ;
+// trouvée, elle s'installe et la page se recharge d'elle-même (registerType autoUpdate), sans effacer les données du site.
+registerSW({
+  immediate: true,
+  onRegisteredSW(_url, enregistrement) {
+    if (!enregistrement) return;
+    const chercher = () => {
+      if (!enregistrement.installing && navigator.onLine) void enregistrement.update().catch(() => {});
+    };
+    setInterval(chercher, 60_000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') chercher();
+    });
+  },
+});
 
 createRoot(document.getElementById('racine')!).render(
   <StrictMode>

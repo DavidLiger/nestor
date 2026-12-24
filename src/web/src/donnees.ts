@@ -1,5 +1,5 @@
 /**
- * Client de données de l'interface : lecture de l'API (lecture seule) et abonnement au flux des changements.
+ * Client de données de l'interface : lecture de l'API et abonnement au flux des changements.
  * À chaque événement du flux, ce qui a changé est relu, sans recharger la page ; si le flux est coupé, il se rouvre.
  */
 import { useEffect, useRef, useState } from 'react';
@@ -93,6 +93,8 @@ export interface Donnees {
   /** Le serveur demande une connexion (réponse 401). */
   nonConnecte: boolean;
   erreur: string | null;
+  /** Augmente à chaque relecture après un changement : les pages relisent ce qu'elles montrent. */
+  tic: number;
 }
 
 const TYPES_EVENEMENTS = ['tache-creee', 'tache-changee', 'tache-supprimee', 'passage'] as const;
@@ -109,6 +111,7 @@ export function useDonnees(): Donnees {
     connecte: false,
     nonConnecte: false,
     erreur: null,
+    tic: 0,
   });
   const projetsRef = useRef<Projet[]>([]);
 
@@ -156,7 +159,7 @@ export function useDonnees(): Donnees {
       aRelire.clear();
       try {
         const [etat, attentes] = await Promise.all([lireEtat(), lireAttentes(), relireProjets()]);
-        maj({ etat, attentes, erreur: null });
+        if (actif) setDonnees((d) => ({ ...d, etat, attentes, erreur: null, tic: d.tic + 1 }));
         const ids = projetsRef.current.map((p) => p.id);
         await relireLots(tous || !concernes.length ? ids : concernes.filter((c) => ids.includes(c)));
       } catch (e) {
