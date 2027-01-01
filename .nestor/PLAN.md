@@ -7,7 +7,7 @@
 
 | Phase | Objectif | Lots validés |
 |---|---|---|
-| 1 — Socle | Socle : serveur, IA, patchs, moteur, Git, premier lot de bout en bout, plan maître et supervision, interface v1 | 13 / 14 |
+| 1 — Socle | Socle : serveur, IA, patchs, moteur, Git, premier lot de bout en bout, plan maître et supervision, interface v1 | 14 / 14 |
 | 2 — IA locale | IA locale : fournisseur local, verrou GPU, banc d'essai | 0 / 4 |
 | 3 — Suivi et qualité | Suivi et qualité : toutes les portes, documentation, architecture, documents, recherche, nuit, notifications | 0 / 14 |
 | 4 — Skills et conception | Skills et conception (Conception : Cadrage, Skills, Plan) | 0 / 6 |
@@ -33,7 +33,7 @@
 | [x] | L1-07c1 | Plan maître | Plan maître (M14) : format `plan.yaml` (phases, lots, tâches, sous-tâches), `PLAN.md` généré ; import de ce document et de `MAQUETTE.md` (tient lieu d'`ecrans.yaml`) ; lots sortis de `modules.yaml` (dépôts `nestor` et bac à sable) ; états et commits écrits par Nestor dans le plan ; CLI `plan` ; phase et avancement de l'Accueil lus dans le plan ; correctif : `relancer-nestor.cmd` fiable | Accueil (cartes) | Plan de Nestor importé et identique à ce document (lots, états, commits) ; lot du bac à sable dont l'état et le commit s'écrivent dans son plan ; relance réussie à la clôture | conversation | `75f291d` |
 | [x] | L1-07e | Robustesse des lots | Robustesse des lots menés par Nestor (constats de L1-07a) : patch d'un fichier déjà modifié dans le lot (refus de Git), paquet limité aux fichiers de la tâche, écritures en cache par appel mesurées et réduites, checklist contrôlée contre les commandes réelles | — | Lot du bac à sable qui modifie un fichier déjà touché par une tâche précédente : aucun patch refusé ; coût par appel relevé et comparé à L1-07a ; même petit lot du bac à sable mené par Nestor et en conversation, % de forfait relevé avant et après chacun | conversation | `3bb551b` |
 | [x] | L1-07c2 | Supervision | Supervision (M14) : étape après chaque lot (contrôles déterministes, appel de cohérence, mises à jour du plan proposées, acceptées ou refusées) ; registre des écarts ; « Préparer un relais » ; en ligne de commande ; étape Supervision dans la frise de « Lot en cours » et dernier contrôle dans « Cohérence du plan » | Lot en cours (frise), Accueil (widget) | Écart planté détecté sur un lot du bac à sable ; plan mis à jour après validation | conversation | `9c981a9` |
-| [ ] | L1-07d | Onglet Plan et fiche de lot | Onglet Plan (phases, lots, tâches ; Nouvelle demande ajoutée au plan ; panneau Supervision), bloc « Une demande ? » de l'Accueil et fiche de lot (liens dont l'adresse de la MR, patch en vue diff, Reprendre) ; saisie gardée au changement d'onglet ; nom du bandeau lu dans `config.yaml` | Plan, Fiche, Accueil | Un lot du bac à sable piloté de bout en bout depuis l'interface | conversation | — |
+| [x] | L1-07d | Onglet Plan et fiche de lot | Onglet Plan (phases, lots, tâches ; Nouvelle demande ajoutée au plan ; panneau Supervision), bloc « Une demande ? » de l'Accueil et fiche de lot (liens dont l'adresse de la MR, patch en vue diff, Reprendre) ; saisie gardée au changement d'onglet ; nom du bandeau lu dans `config.yaml` | Plan, Fiche, Accueil | Un lot du bac à sable piloté de bout en bout depuis l'interface | conversation | `758eb47` |
 
 ## Phase 2 — IA locale
 

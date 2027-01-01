@@ -120,10 +120,11 @@ phases:
         module: INTERFACE
         type: nouveau
         mene: conversation
-        etat: a-venir
+        etat: valide
         contenu: Onglet Plan (phases, lots, tâches ; Nouvelle demande ajoutée au plan ; panneau Supervision), bloc « Une demande ? » de l'Accueil et fiche de lot (liens dont l'adresse de la MR, patch en vue diff, Reprendre) ; saisie gardée au changement d'onglet ; nom du bandeau lu dans `config.yaml`
         ecrans: Plan, Fiche, Accueil
         preuve: Un lot du bac à sable piloté de bout en bout depuis l'interface
+        commit: 758eb47
   - id: "2"
     titre: IA locale
     objectif: "IA locale : fournisseur local, verrou GPU, banc d'essai"
