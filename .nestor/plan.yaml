@@ -110,10 +110,11 @@ phases:
         module: PLAN
         type: nouveau
         mene: conversation
-        etat: a-venir
+        etat: valide
         contenu: "Supervision (M14) : étape après chaque lot (contrôles déterministes, appel de cohérence, mises à jour du plan proposées, acceptées ou refusées) ; registre des écarts ; « Préparer un relais » ; en ligne de commande ; étape Supervision dans la frise de « Lot en cours » et dernier contrôle dans « Cohérence du plan »"
         ecrans: Lot en cours (frise), Accueil (widget)
         preuve: Écart planté détecté sur un lot du bac à sable ; plan mis à jour après validation
+        commit: 9c981a9
       - id: L1-07d
         titre: Onglet Plan et fiche de lot
         module: INTERFACE
