@@ -102,6 +102,7 @@ const ATTENTES: Record<string, string> = {
   checklist: 'à toi de tester',
   'hors-plan': 'fichiers hors du plan, ton autorisation est attendue',
   'valider-lot': 'il attend ta validation',
+  trancher: 'écarts de supervision à trancher',
   bloque: 'lot bloqué',
 };
 
@@ -116,6 +117,9 @@ const FINIS: Record<string, Record<string, [string, TonEvenement]>> = {
   checklist: { oui: ['tes tests sont OK', 'ok'], non: ['au moins un de tes tests est KO', 'ko'] },
   fiche: { ok: ['fiche écrite', 'info'] },
   'valider-lot': { oui: ['lot validé par toi', 'ok'], non: ['lot refusé, retour au code', 'toi'] },
+  supervision: { ok: ['supervision faite', 'info'], ecarts: ['supervision : écarts relevés', 'toi'] },
+  trancher: {},
+  appliquer: { ok: ['décisions sur les écarts notées', 'ok'] },
   livrer: { ok: ['commit, push et demande de fusion', 'ok'] },
   reprendre: {},
   'fin-abandon': { echec: ['lot abandonné', 'ko'] },

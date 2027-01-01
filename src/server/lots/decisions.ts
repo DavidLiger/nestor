@@ -32,6 +32,8 @@ export function tacheDuLot(file: FileTaches, projet: string, lot: string): Tache
  * (checklist : une ligne par ligne du plan ; « oui » sans lignes : toutes OK).
  */
 export function preparerDecision(t: Tache, oui: boolean, commentaire: string, lignes: LigneChecklist[] = []): LigneChecklist[] | undefined {
+  // Les écarts se tranchent un par un (lot suivre, lot decider --ecart) : un « oui » global n'en tranche aucun.
+  if (t.etat === 'attente' && t.etape === 'trancher' && oui) throw new ErreurDecision('invalide', 'Écarts de supervision : à trancher en ligne de commande (lot suivre)');
   if (t.etat !== 'attente') throw new ErreurDecision('pas-en-attente', `Tâche ${t.id} : pas en attente (${t.etat}, étape ${t.etape})`);
   let details: LigneChecklist[] | undefined;
   if (t.etape === 'checklist') {

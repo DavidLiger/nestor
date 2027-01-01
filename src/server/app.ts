@@ -125,7 +125,7 @@ export function creerApp({ donnees, dossierWeb, version, journal, cookie = COOKI
   );
 
   // Accueil : projets, attentes, travail en cours, événements du jour.
-  app.route('/api', routesAccueil({ file: fileLecture, config: () => lireConfig(donnees) }));
+  app.route('/api', routesAccueil({ file: fileLecture, config: () => lireConfig(donnees), donnees }));
 
   // Flux des changements (SSE) : l'interface relit ce qui a changé.
   app.route(

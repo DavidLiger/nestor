@@ -313,6 +313,7 @@ export function Accueil({ projet, nomProjet, tic, projetsSuivis, onOuvrirLot, on
 
   const projets = v.projets.filter((p) => projet === 'tous' || p.id === projet);
   const evenements = v.evenements.filter((e) => projet === 'tous' || e.nomProjet === nomProjet);
+  const coherence = v.coherence.filter((c) => projet === 'tous' || c.nomProjet === nomProjet);
 
   return (
     <>
@@ -366,7 +367,14 @@ export function Accueil({ projet, nomProjet, tic, projetsSuivis, onOuvrirLot, on
           <h2 className="m-0" style={titreCarte}>
             Cohérence du plan
           </h2>
-          <span style={{ fontSize: 14, color: GRIS }}>Disponible en L1-07c.</span>
+          {!coherence.length && <span style={{ fontSize: 14, color: GRIS }}>Aucun contrôle pour l'instant.</span>}
+          {coherence.map((c) => (
+            <span key={c.projet} data-coherence style={{ fontSize: 14, color: TEXTE }}>
+              {c.nomProjet} · dernier contrôle après {c.lot} :{' '}
+              {c.ecarts ? <b>{c.ecarts} écart{c.ecarts > 1 ? 's' : ''} ouvert{c.ecarts > 1 ? 's' : ''}</b> : 'rien ne dérive'}.
+              {c.nonControle > 0 && <span style={{ color: GRIS }}> ({c.nonControle} point{c.nonControle > 1 ? 's' : ''} non contrôlé{c.nonControle > 1 ? 's' : ''})</span>}
+            </span>
+          ))}
         </section>
       </aside>
     </>

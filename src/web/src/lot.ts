@@ -74,6 +74,11 @@ export interface VueLot {
   correctionsMax: number;
   horsPlan?: string[] | null;
   blocage?: { raison: string; reprise: string } | null;
+  supervision?: {
+    maitre: string | null;
+    nonControle: string[];
+    ecarts: { id: string; texte: string; lots: string[]; proposition: string | null }[];
+  } | null;
   touches?: string[];
   decisions?: string[];
   livraison?: { commit: string | null; demande: { numero: number; url: string; etat: string } | null } | null;
@@ -123,6 +128,9 @@ export const NOMS_ETAPES: Record<string, string> = {
   checklist: 'Tes tests',
   fiche: 'Fiche',
   'valider-lot': 'Ta validation du lot',
+  supervision: 'Supervision',
+  trancher: 'Écarts de supervision',
+  appliquer: 'Décisions sur les écarts',
   livrer: 'Commit, push et MR',
   bloque: 'Bloqué',
   reprendre: 'Reprise',
@@ -157,6 +165,7 @@ export function pastilleLot(v: VueLot): { texte: string; fond: string; couleur: 
       'valider-plan': 'plan à valider',
       checklist: 'à toi de tester',
       'valider-lot': 'à valider',
+      trancher: 'écarts à trancher',
       'hors-plan': 'à autoriser',
       bloque: 'bloqué',
     };

@@ -79,7 +79,7 @@ describe("API de l'Accueil", { timeout: 60_000 }, () => {
     fs.writeFileSync(path.join(donnees, 'config.yaml'), `projets:\n  - id: essai\n    dossier: ${JSON.stringify(depot)}\n`);
 
     const file = new FileTaches(donnees);
-    const api = routesAccueil({ file, config: () => lireConfig(donnees) });
+    const api = routesAccueil({ file, config: () => lireConfig(donnees), donnees });
     const lire = async () => (await (await api.request('/accueil')).json()) as Record<string, any>;
     const entree = (l: string) => ({ projet: 'essai', lot: l, demande: 'x' });
 
@@ -102,7 +102,7 @@ describe("API de l'Accueil", { timeout: 60_000 }, () => {
     v = await lire();
     expect(v.evenements.map((e: { lot: string; texte: string }) => `${e.lot} ${e.texte}`)).toEqual(['L-03 lot lancé', 'L-02 plan prêt, il attend ta validation']);
 
-    const demain = routesAccueil({ file, config: () => lireConfig(donnees), maintenant: () => Date.now() + 2 * 86_400_000 });
+    const demain = routesAccueil({ file, config: () => lireConfig(donnees), donnees, maintenant: () => Date.now() + 2 * 86_400_000 });
     expect(((await (await demain.request('/accueil')).json()) as { evenements: unknown[] }).evenements).toEqual([]);
     file.fermer();
   });

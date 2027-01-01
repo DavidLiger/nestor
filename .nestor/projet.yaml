@@ -1,6 +1,8 @@
 # Nestor, projet de Nestor : les lots de Nestor (à partir de L1-07a) sont menés par Nestor sur ce dépôt,
 # dans un dossier de travail à part ; l'instance en service n'est mise à jour qu'après la fusion (mettre-a-jour-nestor.cmd).
 nom: Nestor
+# Document maître tenu à la main par la supervision : Nestor n'écrit dans plan.yaml que les états et les commits.
+plan_maitre: PLAN-LOTS.md
 capacites:
   interface: web app (React, Vite, Tailwind, PWA) servie par le serveur local ; PC d'abord, téléphone Android en contrôle à distance
   donnees: SQLite (node:sqlite) et fichiers YAML / Markdown, hors du dépôt

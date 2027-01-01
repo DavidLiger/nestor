@@ -118,9 +118,11 @@ class FauxFournisseur implements FournisseurIA {
   pousser(...r: string[]) {
     this.reponses.push(...r);
   }
+  /** Réponses à la supervision, à part : « rien ne dérive » par défaut. */
+  readonly supervisions: string[] = [];
   async appeler(d: DemandeIA): Promise<ReponseIA> {
     this.demandes.push(d);
-    const texte = this.reponses.shift();
+    const texte = d.motif?.endsWith(' supervision') ? (this.supervisions.shift() ?? 'ecarts: []') : this.reponses.shift();
     if (texte === undefined) throw new Error(`Faux fournisseur : aucune réponse prévue (appel ${this.demandes.length}, ${d.motif})`);
     return {
       texte, fournisseur: this.nom, modele: d.modele ?? 'sonnet', dureeMs: 1000,
@@ -296,13 +298,43 @@ describe('machine de lot (faux fournisseur)', { timeout: 120_000 }, () => {
     expect(mr.corps).toContain('## Coût');
     expect(lireDonneesLot(t).livraison?.demande?.numero).toBe(1);
     // Paquet rangé du fixe vers le variable : même prompt système pour toutes les étapes du lot (plan, code, fiche).
-    const systemes = new Set(e.ia.demandes.map((d) => d.systeme));
+    // La supervision a son propre prompt système (sans format de patch).
+    const lot = e.ia.demandes.filter((d) => !d.motif?.endsWith(' supervision'));
+    const systemes = new Set(lot.map((d) => d.systeme));
     expect(systemes.size).toBe(1);
     const systeme = [...systemes][0]!;
     for (const fixe of ['# Constitution', 'nom: Projet de test', 'Ajouter la ligne trois.', 'Format de réponse (strict)']) expect(systeme).toContain(fixe);
-    for (const d of e.ia.demandes) expect(d.consigne).not.toContain('# Constitution');
-    expect(e.ia.demandes.map((d) => d.consigne.split(' ')[1])).toEqual(['plan', 'plan', 'code', 'code', 'code', 'code', 'fiche']);
-    expect(e.etat.bilanAppelsIA(`lot essai/L-01 tâche ${id} `)).toMatchObject({ appels: 7, totalEntree: 7 * 1110, sortie: 7 * 50 });
+    for (const d of lot) expect(d.consigne).not.toContain('# Constitution');
+    expect(lot.map((d) => d.consigne.split(' ')[1])).toEqual(['plan', 'plan', 'code', 'code', 'code', 'code', 'fiche']);
+    expect(e.ia.demandes.filter((d) => d.motif?.endsWith(' supervision'))).toHaveLength(1);
+    expect(e.etat.bilanAppelsIA(`lot essai/L-01 tâche ${id} `)).toMatchObject({ appels: 8, totalEntree: 8 * 1110, sortie: 8 * 50 });
+    e.fermer();
+  });
+
+  it('supervision : écart relevé, tranché avant la validation, plan mis à jour dans le commit du lot', async () => {
+    const e = preparerEssai();
+    e.ia.supervisions.push('ecarts:\n  - texte: Le README n’est pas à jour\n    lots: [L-02]\n    proposition: { lot: L-02, champ: titre, apres: Reprise et README }\n');
+    const id = e.lancer();
+    e.ia.pousser(PLAN);
+    await e.avancer(id);
+    e.moteur.decider(id, true, '');
+    e.ia.pousser(CODE_OK);
+    await e.avancer(id);
+    e.moteur.decider(id, true, '', tout(true));
+    e.ia.pousser(FICHE);
+    let t = await e.avancer(id);
+    expect(t.etape).toBe('trancher');
+    expect(e.ia.demandes.at(-1)!.consigne).toContain('Ajouter la ligne trois.');
+    e.moteur.decider(id, true, '', [{ id: 'E-L-01-1', accepte: true, motif: '' }]);
+    t = await e.avancer(id);
+    expect(t.etape).toBe('valider-lot');
+    expect(lireDonneesLot(t).supervision!.ecarts).toEqual([]);
+    e.moteur.decider(id, true, '');
+    t = await e.avancer(id);
+    expect(t.issue).toBe('reussite');
+    const plan = lirePlanMaitre(g(e.worktree, 'show', 'HEAD:.nestor/plan.yaml'));
+    expect(trouverLot(plan, 'L-02')!.titre).toBe('Reprise et README');
+    expect(plan.ecarts[0]).toMatchObject({ id: 'E-L-01-1', etat: 'accepte' });
     e.fermer();
   });
 

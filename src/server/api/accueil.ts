@@ -8,12 +8,15 @@ import { Hono } from 'hono';
 import type { Config } from '../config.js';
 import { avancementDe, donneesDe, etatLot, evenementDe, lotActif, phasePlanDe, phasesDe, type Evenement, type LotSuivi } from '../lots/accueil.js';
 import { NOM_MACHINE_LOT } from '../lots/machine.js';
+import { lireControle } from '../lots/supervision.js';
 import type { FileTaches, Tache } from '../moteur/file.js';
 import { avancement, lireNestor, lotsDe } from './lecture.js';
 
 export interface OptionsAccueil {
   file: FileTaches;
   config: () => Config;
+  /** Données de Nestor : dernier contrôle de supervision de chaque projet. */
+  donnees: string;
   /** Horloge (tests). */
   maintenant?: () => number;
 }
@@ -25,7 +28,7 @@ const entreeDe = (t: Tache) => {
   return { projet: typeof e.projet === 'string' ? e.projet : null, lot: typeof e.lot === 'string' ? e.lot : null };
 };
 
-export function routesAccueil({ file, config, maintenant = Date.now }: OptionsAccueil): Hono {
+export function routesAccueil({ file, config, donnees, maintenant = Date.now }: OptionsAccueil): Hono {
   const api = new Hono();
 
   api.get('/accueil', async (c) => {
@@ -64,6 +67,13 @@ export function routesAccueil({ file, config, maintenant = Date.now }: OptionsAc
       });
     }
 
+    const coherence = config()
+      .projets.flatMap((p) => {
+        const x = lireControle(donnees, p.id);
+        return x ? [{ projet: p.id, nomProjet: noms.get(p.id) ?? p.id, lot: x.lot, le: x.le, ecarts: x.ecarts.length, nonControle: x.nonControle.length }] : [];
+      })
+      .sort((a, b) => b.le - a.le);
+
     const commun = (t: Tache) => {
       const { projet, lot } = entreeDe(t);
       return {
@@ -101,7 +111,7 @@ export function routesAccueil({ file, config, maintenant = Date.now }: OptionsAc
     }
     evenements.sort((a, b) => b.le - a.le || b.id - a.id);
 
-    return c.json({ projets, attentes, travail, suite, evenements: evenements.slice(0, EVENEMENTS_MAX) });
+    return c.json({ projets, attentes, travail, suite, coherence, evenements: evenements.slice(0, EVENEMENTS_MAX) });
   });
 
   return api;

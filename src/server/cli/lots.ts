@@ -14,6 +14,8 @@ import readline from 'node:readline/promises';
 import { lireConfig } from '../config.js';
 import { Etat } from '../etat.js';
 import { preparerDecision, tacheDuLot } from '../lots/decisions.js';
+import { lignesEcart, type DecisionEcart } from '../lots/supervision.js';
+import { raisonBlocageEcart } from '../projets/plan-maitre.js';
 import { lireDonneesLot, MACHINE_LOT, NOM_MACHINE_LOT, prefixeMotif, schemaEntreeLot, texteEtapeCout, type DonneesLot, type LigneChecklist } from '../lots/machine.js';
 import type { PlanLot } from '../lots/plan.js';
 import { resumeSortie } from '../lots/vue.js';
@@ -110,6 +112,8 @@ export class OutilLots {
     const l = trouverLot(r.nestor.plan, o.lot);
     const refus = raisonNonLancable(o.lot, l);
     if (refus || !l) throw new Error(refus);
+    const ecart = raisonBlocageEcart(r.nestor.plan, o.lot);
+    if (ecart) throw new Error(ecart);
     if (l.etat === 'valide' || l.etat === 'livre') throw new Error(`Lot ${o.lot} déjà ${l.etat}`);
     const ficheOrigine = r.nestor.lots.find((f) => f.entete.id === o.lot)?.entete.origine ?? l.origine;
     if (l.type === 'reprise' && !origine && !ficheOrigine) throw new Error(`Lot ${o.lot} de type reprise : --origine <lot> obligatoire`);
@@ -178,8 +182,21 @@ export class OutilLots {
         if (!f || !fs.existsSync(f)) return ['(fiche absente)'];
         const r = lireFicheLot(fs.readFileSync(f, 'utf8')).rubriques;
         const bloc = (titre: string, texte = '') => [`  ${titre} :`, ...texte.split('\n').map((l) => `    ${l}`)];
-        return [`Fiche : ${f}`, ...bloc('Objectif', r['Objectif']), ...bloc('Ce qui a été fait', r['Ce qui a été fait']), ...bloc('Limites connues', r['Limites connues']), ...bloc('Coût', r['Coût'])];
+        const s = d.supervision;
+        const supervision = s
+          ? [
+              `  Supervision : ${s.ecarts.length ? `${s.ecarts.length} écart(s) ouvert(s)${s.maitre ? `, à reporter dans ${s.maitre}` : ''}` : 'rien ne dérive'}`,
+              ...s.ecarts.flatMap((e) => lignesEcart(e).map((x) => `    ${x}`)),
+              ...s.nonControle.map((x) => `    Non contrôlé : ${x}`),
+            ]
+          : [];
+        return [...supervision, `Fiche : ${f}`, ...bloc('Objectif', r['Objectif']), ...bloc('Ce qui a été fait', r['Ce qui a été fait']), ...bloc('Limites connues', r['Limites connues']), ...bloc('Coût', r['Coût'])];
       }
+      case 'trancher':
+        return [
+          ...(d.supervision?.ecarts ?? []).flatMap((e) => lignesEcart(e).map((x) => `  ${x}`)),
+          ...(d.supervision?.nonControle ?? []).map((x) => `  Non contrôlé : ${x}`),
+        ];
       case 'bloque':
         return [`Raison : ${d.blocage?.raison}`, `Reprise prévue : étape « ${d.blocage?.reprise} » (oui : reprendre, avec une consigne éventuelle ; non : abandonner)`];
       default:
@@ -207,6 +224,19 @@ export class OutilLots {
     const details = preparerDecision(t, oui, commentaire, lignes);
     this.moteur.decider(t.id, oui, commentaire, details);
     this.o.log(`${heure()} Décision donnée : ${t.etape} → ${oui ? 'oui' : 'non'}${commentaire ? ` (${commentaire})` : ''}${details ? ` ; checklist ${details.map((l) => `${l.n}=${l.ok ? 'OK' : `KO:${l.commentaire}`}`).join(' ')}` : ''}`);
+  }
+
+  /** Écarts tranchés un par un ; ceux qui ne sont pas cités restent ouverts. */
+  trancher(decisions: DecisionEcart[]): void {
+    const t = this.exiger();
+    if (t.etat !== 'attente' || t.etape !== 'trancher') throw new Error(`Tâche ${t.id} : aucun écart à trancher (étape ${t.etape})`);
+    const connus = new Set((lireDonneesLot(t).supervision?.ecarts ?? []).map((e) => e.id));
+    for (const x of decisions) {
+      if (!connus.has(x.id)) throw new Error(`Écart ${x.id} inconnu pour ce lot`);
+      if (!x.accepte && !x.motif) throw new Error(`Écart ${x.id} : motif obligatoire pour refuser`);
+    }
+    this.moteur.decider(t.id, decisions.length > 0, '', decisions);
+    this.o.log(`${heure()} Écarts : ${decisions.map((x) => `${x.id} ${x.accepte ? 'accepté' : 'refusé'}`).join(', ') || 'tous laissés ouverts'}`);
   }
 
   /** Suit la tâche du lot jusqu'à sa fin, en posant les questions de David à chaque attente. */
@@ -300,6 +330,19 @@ export class OutilLots {
         }
         return 'fait';
       }
+      case 'trancher': {
+        const decisions: DecisionEcart[] = [];
+        for (const e of d.supervision?.ecarts ?? []) {
+          let r: string;
+          do r = (await demander(`${e.id} : accepter, refuser ou laisser ouvert ? (a / r / l, q = quitter le suivi) : `)).toLowerCase();
+          while (!['a', 'r', 'l', 'q'].includes(r));
+          if (r === 'q') return 'quitter';
+          if (r === 'a') decisions.push({ id: e.id, accepte: true, motif: '' });
+          else if (r === 'r') decisions.push({ id: e.id, accepte: false, motif: await obligatoire(`Motif du refus de ${e.id} : `) });
+        }
+        this.trancher(decisions);
+        return 'fait';
+      }
       default: {
         const oui = await ouiNon('Votre décision ?');
         if (oui === 'quitter') return 'quitter';
@@ -310,6 +353,13 @@ export class OutilLots {
       }
     }
   }
+}
+
+/** « E-BAS-06-1=accepter » ou « E-BAS-06-1=refuser:motif » → décision sur un écart. */
+export function lireDecisionEcart(v: string): DecisionEcart {
+  const m = /^([^=]+)=(accepter|refuser)(?::(.*))?$/is.exec(v.trim());
+  if (!m) throw new Error(`--ecart ${v} : forme attendue <id>=accepter ou <id>=refuser:motif`);
+  return { id: m[1], accepte: m[2].toLowerCase() === 'accepter', motif: (m[3] ?? '').trim() };
 }
 
 /** « 1=ok », « 2=ko:commentaire » → lignes de checklist. */

@@ -38,6 +38,8 @@ import {
   type Profil,
 } from '../projets/profils.js';
 import { masquerSecrets } from '../projets/secrets.js';
+import { appelerSupervision, controlesPlan, enregistrerEcarts, lireReponseSupervision, noterControle, trancherEcart, type DecisionEcart } from './supervision.js';
+import { raisonBlocageEcart, type Ecart } from '../projets/plan-maitre.js';
 import { consigneCode, consigneFiche, consignePlan, systemeLot, type InfosLot, type Travail } from './consignes.js';
 import { entetePlan, fichiersDuPlan, lireFicheIA, lirePlan, problemesCommandes, RUBRIQUES_IA, rubriquesDuPlan, type PlanLot } from './plan.js';
 import {
@@ -70,17 +72,20 @@ export const MACHINE_LOT: DefinitionMachine = {
     p0: { type: 'lot-porte', porte: 'P0', suite: { ok: 'p1', echec: 'code', bloque: 'bloque' } },
     p1: { type: 'lot-porte', porte: 'P1', suite: { ok: 'checklist', echec: 'code', bloque: 'bloque' } },
     checklist: { type: 'attente', question: 'Checklist fonctionnelle : chaque ligne OK ou KO (avec commentaire) ?', suite: { oui: 'fiche', non: 'code' } },
-    fiche: { type: 'lot-fiche', suite: { ok: 'valider-lot', suite: 'fiche', bloque: 'bloque' } },
+    fiche: { type: 'lot-fiche', suite: { ok: 'supervision', suite: 'fiche', bloque: 'bloque' } },
+    supervision: { type: 'lot-supervision', suite: { ok: 'valider-lot', ecarts: 'trancher', suite: 'supervision', bloque: 'bloque' } },
+    trancher: { type: 'attente', question: 'Écarts de supervision : les trancher (oui), ou les laisser ouverts (non) ?', suite: { oui: 'appliquer', non: 'appliquer' } },
+    appliquer: { type: 'lot-supervision', suite: { ok: 'valider-lot', bloque: 'bloque' } },
     'valider-lot': { type: 'attente', question: 'Valider le lot (oui : commit, push, demande de fusion ; non : retour au code, avec le motif) ?', suite: { oui: 'livrer', non: 'code' } },
     livrer: { type: 'lot-livrer', suite: { ok: 'fin-ok', bloque: 'bloque' } },
     bloque: { type: 'attente', question: 'Lot bloqué : reprendre (oui, avec une consigne éventuelle) ou abandonner (non) ?', suite: { oui: 'reprendre', non: 'fin-abandon' } },
-    reprendre: { type: 'lot-reprendre', suite: { preparer: 'preparer', plan: 'plan', code: 'code', fiche: 'fiche', livrer: 'livrer' } },
+    reprendre: { type: 'lot-reprendre', suite: { preparer: 'preparer', plan: 'plan', code: 'code', fiche: 'fiche', supervision: 'supervision', livrer: 'livrer' } },
     'fin-ok': { type: 'fin', issue: 'reussite' },
     'fin-abandon': { type: 'fin', issue: 'echec' },
   },
 };
 
-export const TYPES_ETAPES_LOT = ['lot-preparer', 'lot-plan', 'lot-code', 'lot-porte', 'lot-fiche', 'lot-livrer', 'lot-reprendre'] as const;
+export const TYPES_ETAPES_LOT = ['lot-preparer', 'lot-plan', 'lot-code', 'lot-porte', 'lot-fiche', 'lot-supervision', 'lot-livrer', 'lot-reprendre'] as const;
 
 export const schemaEntreeLot = z
   .object({
@@ -94,7 +99,7 @@ export const schemaEntreeLot = z
   .strict();
 export type EntreeLot = z.infer<typeof schemaEntreeLot>;
 
-export type Reprise = 'preparer' | 'plan' | 'code' | 'fiche' | 'livrer';
+export type Reprise = 'preparer' | 'plan' | 'code' | 'fiche' | 'supervision' | 'livrer';
 export type Porte = 'P0' | 'P1';
 
 export interface LigneChecklist {
@@ -134,7 +139,7 @@ export interface DonneesLot {
   /** Travail que la prochaine étape « code » doit faire (absent : rien à coder). */
   travail?: Travail;
   /** Réponse refusée à renvoyer à l'IA avec le même travail. */
-  relance?: { etape: 'plan' | 'code' | 'fiche'; motif: string; detail: string; problemes: string[]; reponse: string };
+  relance?: { etape: 'plan' | 'code' | 'fiche' | 'supervision'; motif: string; detail: string; problemes: string[]; reponse: string };
   consigneDavid?: string;
   besoins: string[];
   nbBesoins: number;
@@ -152,6 +157,8 @@ export interface DonneesLot {
   decisions: string[];
   blocage?: { raison: string; reprise: Reprise; etat: EtatLot };
   livraison?: { commit?: string; demande?: DemandeFusion };
+  /** Dernière supervision du lot (M14) ; maitre : écarts affichés, à reporter à la main. */
+  supervision?: { ecarts: Ecart[]; nonControle: string[]; maitre?: string };
 }
 
 export function donneesInitiales(entree: EntreeLot): DonneesLot {
@@ -321,7 +328,7 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
   }
 
   /** Réponse refusée : relance du même appel, ou blocage après trop de refus de suite. */
-  function relancer(d: DonneesLot, etape: 'plan' | 'code' | 'fiche', motif: string, detail: string, problemes: string[], reponse: string): ResultatEtape {
+  function relancer(d: DonneesLot, etape: 'plan' | 'code' | 'fiche' | 'supervision', motif: string, detail: string, problemes: string[], reponse: string): ResultatEtape {
     d.refusSuite++;
     if (d.refusSuite > deps.config().lots.correctionsFormat) {
       d.relance = undefined;
@@ -354,6 +361,8 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
     const origine = e.origine ?? fiche?.entete.origine ?? lw.origine;
     if (lw.type === 'reprise' && !origine) return bloquer(d, `Lot ${e.lot} de type reprise : origine obligatoire (--origine <lot>)`, 'preparer');
     if (origine && (origine === e.lot || !trouverLot(n.plan, origine))) return bloquer(d, `Origine ${origine} inconnue de plan.yaml`, 'preparer');
+    const ecart = raisonBlocageEcart(n.plan, e.lot);
+    if (ecart) return bloquer(d, ecart, 'preparer');
     if (n.projet.profils.length !== 1) return bloquer(d, `Un seul profil de stack attendu (projet : ${n.projet.profils.join(', ')})`, 'preparer');
     const profil = profilDe(n.projet.profils[0]);
     const manquants = manquantsDetection(profil, d.worktree);
@@ -767,6 +776,84 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
     return { issue: 'ok', sortie: { fiche: fichiersNestorDuLot(lot).fiche, appels: bilan.appels, tokens: bilan.totalEntree + bilan.sortie }, contexte: d };
   });
 
+  // ----- Supervision (M14) : contrôles déterministes puis appel de cohérence ; décisions de David appliquées au plan -----
+  const supervision = proteger('supervision', async (ctx, d) => {
+    const lot = d.entree.lot;
+    const dossier = d.worktree!;
+    if (ctx.etape === 'appliquer') {
+      const dec = decisionDe(ctx.precedent);
+      const decisions = dec?.oui ? ((dec.details as DecisionEcart[] | undefined) ?? []) : [];
+      const refus: string[] = [];
+      for (const x of decisions) {
+        try {
+          const e = trancherEcart(dossier, x);
+          d.decisions.push(`Écart ${e.id} ${e.etat === 'accepte' ? 'accepté' : 'refusé'}${e.motif ? ` : ${e.motif}` : ''}`);
+        } catch (err) {
+          refus.push(`${x.id} : ${message(err)}`);
+        }
+      }
+      // Seuls les écarts encore ouverts restent à afficher et à compter.
+      const registre = nestorDuLot(d).plan.ecarts;
+      d.supervision!.ecarts = d.supervision!.ecarts.filter((e) => registre.find((r) => r.id === e.id)?.etat === 'ouvert');
+      noterDernier(d);
+      d.arbre = await arbreTravail(dossier, lot);
+      return { issue: 'ok', sortie: { tranches: decisions.length - refus.length, ouverts: d.supervision!.ecarts.length, ...(refus.length ? { refus } : {}) }, contexte: d };
+    }
+
+    const n = nestorDuLot(d);
+    const controles = await controlesPlan(dossier, lot);
+    const plan = d.plan!;
+    const derniere = d.checklists.at(-1);
+    for (const p of ['P0', 'P1'] as const) if (d.portes[p]?.statut !== 'ok') controles.ecarts.push(`Preuve absente : porte ${p} non passée`);
+    if (!derniere?.ok) controles.ecarts.push('Preuve absente : checklist de David non validée');
+    const permis = new Set([...fichiersPermis(d), ...(d.verrou?.fichiers ?? [])]);
+    const hors = (await fichiersChanges(dossier)).filter((f) => !permis.has(f) && !estFichierNestorDuLot(lot, f));
+    if (hors.length) controles.ecarts.push(`Fichiers changés hors du plan du lot : ${hors.join(', ')}`);
+
+    const fiche = lireFicheLot(lireLF(path.join(dossier, ...fichiersNestorDuLot(lot).fiche.split('/'))));
+    const rubriques = ['Ce qui a été fait', 'Décisions', 'Limites connues', 'Comment vérifier'].map((r) => `### ${r}\n${(fiche.rubriques as Record<string, string | undefined>)[r] ?? ''}`);
+    const arbre = await arbreTravail(dossier, lot);
+    const diff = await diffDuLot(dossier, arbre, undefined, [...(d.verrou?.fichiers ?? []), '.nestor']);
+    let reponse: string;
+    try {
+      reponse = await appelerSupervision(
+        deps.ia,
+        dossier,
+        lot,
+        {
+          demande: d.entree.demande,
+          rapport: [...rubriques, `Fichiers du plan du lot : ${fichiersDuPlan(plan).join(', ')}`, `Checklist : ${derniere?.ok ? 'tout OK' : 'non validée'}`].join('\n\n'),
+          diff: `${diff.stat}\n\n${diff.diff}`,
+        },
+        `${prefixeMotif(d.entree.projet, lot, ctx.tache.id)}supervision`,
+        ctx.dossierPreuves,
+      );
+    } catch (e) {
+      if (e instanceof ErreurIA) return bloquer(d, `IA (supervision) : ${e.code} : ${e.message}`, 'supervision');
+      throw e;
+    }
+    fs.writeFileSync(path.join(preuvesDuLot(d), `${nomPreuve(ctx)}.reponse.txt`), reponse, 'utf8');
+    const lu = lireReponseSupervision(reponse, n);
+    if (!lu.ok) return relancer(d, 'supervision', 'réponse de supervision illisible', '', lu.problemes, reponse);
+    const constats = [...controles.ecarts.map((texte) => ({ source: 'controle' as const, texte, lots: [] })), ...lu.constats];
+    const ecarts = enregistrerEcarts(dossier, lot, constats, new Date().toISOString().slice(0, 10));
+    const maitre = n.projet.plan_maitre;
+    d.supervision = { ecarts, nonControle: controles.nonControle, ...(maitre ? { maitre } : {}) };
+    d.relance = undefined;
+    d.refusSuite = 0;
+    noterDernier(d);
+    d.arbre = await arbreTravail(dossier, lot);
+    const sortie = { ecarts: ecarts.length ? ecarts.map((e) => `${e.id} : ${e.texte}`) : 'rien ne dérive' };
+    return { issue: ecarts.length && !maitre ? 'ecarts' : 'ok', sortie, contexte: d };
+  });
+
+  function noterDernier(d: DonneesLot): void {
+    const s = d.supervision!;
+    noterControle(deps.donnees, d.entree.projet, {
+      lot: d.entree.lot, le: Date.now(), ecarts: s.ecarts.map((e) => ({ id: e.id, texte: e.texte })), nonControle: s.nonControle,
+    });
+  }
+
   function texteePreuves(d: DonneesLot): string {
     const dossier = preuvesDuLot(d);
     const rel = fichiersNestorDuLot(d.entree.lot).preuves;
@@ -941,6 +1028,7 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
     'lot-code': code,
     'lot-porte': porte,
     'lot-fiche': fiche,
+    'lot-supervision': supervision,
     'lot-livrer': livrer,
     'lot-reprendre': reprendre,
   };

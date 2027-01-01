@@ -42,6 +42,8 @@ const fichiers = {
 fs.mkdirSync(path.join(projet, '.nestor'), { recursive: true });
 for (const [nom, lignes] of Object.entries(fichiers)) fs.writeFileSync(path.join(projet, '.nestor', nom), lignes.join('\n') + '\n');
 ecrireCleConfig(donnees, 'projets', [{ id: 'essai', dossier: projet, forge: 'github' }]);
+fs.mkdirSync(path.join(donnees, 'supervision'), { recursive: true });
+fs.writeFileSync(path.join(donnees, 'supervision', 'essai.json'), JSON.stringify({ lot: 'L-01', le: Date.now(), ecarts: [], nonControle: [] }));
 
 const { FileTaches } = await import('../../dist/server/moteur/file.js');
 const file = new FileTaches(donnees);

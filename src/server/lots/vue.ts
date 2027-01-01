@@ -5,6 +5,7 @@
  */
 import type { Passage, Tache } from '../moteur/file.js';
 import type { EtapeAttente } from '../moteur/machine.js';
+import { texteProposition } from '../projets/plan-maitre.js';
 import { masquerSecrets } from '../projets/secrets.js';
 import { lireDonneesLot, MACHINE_LOT, type DonneesLot } from './machine.js';
 
@@ -16,6 +17,7 @@ export const FRISE_LOT = [
   { id: 'controles', titre: 'Contrôles', etapes: ['p0', 'p1'] },
   { id: 'tests', titre: 'Tes tests', etapes: ['checklist'] },
   { id: 'fiche', titre: 'Fiche', etapes: ['fiche'] },
+  { id: 'supervision', titre: 'Supervision', etapes: ['supervision', 'trancher', 'appliquer'] },
   { id: 'validation', titre: 'Validation', etapes: ['valider-lot'] },
   { id: 'livraison', titre: 'Commit et MR', etapes: ['livrer'] },
 ] as const;
@@ -52,7 +54,7 @@ export function friseLot(t: Tache | undefined, passages: Passage[] = []): EtapeF
 export function resumeSortie(p: Passage): string {
   const s = (p.sortie ?? {}) as Record<string, unknown>;
   const parties: string[] = [];
-  for (const cle of ['statut', 'commande', 'version', 'fichiers', 'verrou', 'dependances', 'besoins', 'chemins', 'refus', 'raison', 'tokens', 'decision', 'commentaire', 'reprise']) {
+  for (const cle of ['statut', 'commande', 'version', 'fichiers', 'ecarts', 'tranches', 'ouverts', 'verrou', 'dependances', 'besoins', 'chemins', 'refus', 'raison', 'tokens', 'decision', 'commentaire', 'reprise']) {
     const v = s[cle];
     if (v === undefined || v === null || v === '') continue;
     parties.push(`${cle} ${Array.isArray(v) ? v.join(', ') : typeof v === 'object' ? JSON.stringify(v) : String(v)}`);
@@ -109,6 +111,13 @@ export function donneesVues(d: DonneesLot) {
     correctionsPortes: d.correctionsPortes,
     horsPlan: d.horsPlan?.chemins ?? null,
     blocage: d.blocage ? { raison: masquerSecrets(d.blocage.raison), reprise: d.blocage.reprise } : null,
+    supervision: d.supervision
+      ? {
+          maitre: d.supervision.maitre ?? null,
+          nonControle: d.supervision.nonControle,
+          ecarts: d.supervision.ecarts.map((e) => ({ id: e.id, texte: e.texte, lots: e.lots, proposition: e.proposition ? texteProposition(e.proposition) : null })),
+        }
+      : null,
     touches: d.touches,
     decisions: d.decisions,
     livraison: d.livraison ? { commit: d.livraison.commit ?? null, demande: d.livraison.demande ?? null } : null,

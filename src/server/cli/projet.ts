@@ -51,7 +51,7 @@ import {
   type Profil,
 } from '../projets/profils.js';
 import { masquerSecrets } from '../projets/secrets.js';
-import { OutilLots } from './lots.js';
+import { OutilLots, lireDecisionEcart } from './lots.js';
 
 let fichierJournal: string | undefined;
 const log = (ligne: string) => {
@@ -215,6 +215,7 @@ interface OptionsMachine {
   origine?: string;
   commentaire?: string;
   checklist?: string[];
+  ecart?: string[];
   nettoyer?: boolean;
   'par-tache'?: boolean;
 }
@@ -238,6 +239,10 @@ async function actionMachine(action: string, c: ContexteLot, reste: string[], op
         outil.voir();
         return true;
       case 'decider': {
+        if (opt.ecart?.length) {
+          outil.trancher(opt.ecart.map(lireDecisionEcart));
+          return true;
+        }
         const choix = reste[0];
         if (choix !== 'oui' && choix !== 'non') throw new Error('usage : lot decider <projet> <lot> oui|non [--commentaire <t>] [--checklist n=ok|n=ko:<t> …]');
         outil.decider(choix === 'oui', opt.commentaire ?? '', opt.checklist ?? []);
@@ -342,6 +347,7 @@ async function principal(): Promise<boolean> {
       origine: { type: 'string' },
       commentaire: { type: 'string' },
       checklist: { type: 'string', multiple: true },
+      ecart: { type: 'string', multiple: true },
       journal: { type: 'string' },
       nettoyer: { type: 'boolean', default: false },
       'par-tache': { type: 'boolean', default: false },

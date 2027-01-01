@@ -50,7 +50,18 @@ export interface EvenementAccueil {
   lot: string;
 }
 
+/** Dernier contrôle de supervision d'un projet. */
+export interface CoherenceAccueil {
+  projet: string;
+  nomProjet: string;
+  lot: string;
+  le: number;
+  ecarts: number;
+  nonControle: number;
+}
+
 export interface VueAccueil {
+  coherence: CoherenceAccueil[];
   projets: ProjetAccueil[];
   attentes: AttenteAccueil[];
   travail: TravailAccueil | null;

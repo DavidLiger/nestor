@@ -37,6 +37,8 @@ export type RubriqueFiche = (typeof RUBRIQUES_FICHE)[number];
 export const schemaProjet = z
   .object({
     nom: texte,
+    /** Document maître tenu hors de Nestor (ex. PLAN-LOTS.md) : Nestor affiche les écarts sans les écrire dans plan.yaml. */
+    plan_maitre: texte.optional(),
     capacites: z
       .object({
         interface: texte,

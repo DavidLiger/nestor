@@ -106,7 +106,7 @@ describe('API des lots (écran « Lot en cours »)', { timeout: 60_000 }, () => 
     const v = (await (await e.lire(URL_LOT)).json()) as Record<string, any>;
     expect(v.tache).toMatchObject({ id, etat: 'attente', etape: 'valider-plan' });
     expect(v.question).toMatch(/Valider le plan/);
-    expect(v.frise.map((f: { etat: string }) => f.etat)).toEqual(['fait', 'a-toi', 'a-venir', 'a-venir', 'a-venir', 'a-venir', 'a-venir', 'a-venir']);
+    expect(v.frise.map((f: { etat: string }) => f.etat)).toEqual(['fait', 'a-toi', 'a-venir', 'a-venir', 'a-venir', 'a-venir', 'a-venir', 'a-venir', 'a-venir']);
     expect(v.plan).toMatchObject({ version: 1, objectif: 'Ajouter la ligne trois.' });
     expect(v.cout).toMatchObject({ appels: 0 });
     expect(v.annulable).toBe(true);

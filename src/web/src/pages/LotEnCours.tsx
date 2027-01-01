@@ -300,6 +300,26 @@ function AvecCommentaire(props: { libelle: string; oui: string; non: string; non
   }
 }
 
+/** Écarts de la supervision du lot, en lecture. */
+function Ecarts({ s }: { s: VueLot['supervision'] }) {
+  if (!s) return null;
+  return (
+    <div style={sousCarte}>
+      <span style={etiquette}>Supervision{s.maitre ? ` — à reporter dans ${s.maitre}` : ''}</span>
+      {!s.ecarts.length && <span style={{ fontSize: 14, color: TEXTE }}>Rien ne dérive.</span>}
+      {s.ecarts.map((e) => (
+        <span key={e.id} data-ecart style={{ fontSize: 14, color: TEXTE }}>
+          <b>{e.id}</b> : {e.texte}
+          {e.proposition && <span style={{ color: GRIS }}> — proposition : {e.proposition}</span>}
+        </span>
+      ))}
+      {s.nonControle.map((x) => (
+        <span key={x} style={{ fontSize: 13, color: GRIS }}>Non contrôlé : {x}</span>
+      ))}
+    </div>
+  );
+}
+
 /** « À toi de jouer » : ce que la tâche attend de David, selon l'étape. */
 function AToiDeJouer({ v, envoyer, occupe }: { v: VueLot; envoyer: Envoyer; occupe: boolean }) {
   const t = v.tache!;
@@ -311,6 +331,7 @@ function AToiDeJouer({ v, envoyer, occupe }: { v: VueLot; envoyer: Envoyer; occu
     'valider-lot': ['À toi de jouer : valider le lot', 'Oui : commit, push et demande de fusion. Non : retour au code avec ton motif.'],
     bloque: ['À toi de jouer : lot bloqué', `Reprise prévue à l'étape « ${NOMS_ETAPES[v.blocage?.reprise ?? ''] ?? v.blocage?.reprise ?? '?'} ».`],
   };
+  entetes.trancher = ['À toi de jouer : écarts de supervision', `La décision se prend en ligne de commande : npm run projet -- lot suivre ${v.projet.id} ${v.lot.id}`];
   const [titre, sous] = entetes[t.etape] ?? ['À toi de jouer', v.question ?? ''];
   let contenu: ReactNode;
   switch (t.etape) {
@@ -331,6 +352,7 @@ function AToiDeJouer({ v, envoyer, occupe }: { v: VueLot; envoyer: Envoyer; occu
     case 'valider-lot':
       contenu = (
         <>
+          <Ecarts s={v.supervision} />
           {v.fiche ? (
             <div style={sousCarte}>
               {Object.entries(v.fiche).map(([r, x]) => (
@@ -363,6 +385,9 @@ function AToiDeJouer({ v, envoyer, occupe }: { v: VueLot; envoyer: Envoyer; occu
           />
         </>
       );
+      break;
+    case 'trancher':
+      contenu = <Ecarts s={v.supervision} />;
       break;
     default:
       contenu = <span style={{ fontSize: 14 }}>{v.question}</span>;

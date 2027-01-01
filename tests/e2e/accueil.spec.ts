@@ -63,7 +63,7 @@ test('accueil : prochaine action, projets, attentes, événements, puis vue gard
   await expect(page.getByRole('region', { name: 'Nouveau projet' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'À faire pour moi' }).getByRole('button')).toHaveCount(2);
   await expect(page.getByRole('region', { name: "Aujourd'hui" })).toContainText('L-02 : lot bloqué');
-  await expect(page.getByRole('region', { name: 'Cohérence du plan' })).toContainText('L1-07c');
+  await expect(page.getByRole('region', { name: 'Cohérence du plan' })).toContainText('dernier contrôle après L-01 : rien ne dérive');
 
   await page.getByRole('combobox', { name: /Projet/ }).selectOption('essai');
   await bandeau.getByRole('button', { name: 'Voir le blocage' }).click();
