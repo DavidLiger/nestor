@@ -91,10 +91,11 @@ phases:
         module: PLAN
         type: nouveau
         mene: conversation
-        etat: a-venir
+        etat: valide
         contenu: "Plan maître (M14) : format `plan.yaml` (phases, lots, tâches, sous-tâches), `PLAN.md` généré ; import de ce document et de `MAQUETTE.md` (tient lieu d'`ecrans.yaml`) ; lots sortis de `modules.yaml` (dépôts `nestor` et bac à sable) ; états et commits écrits par Nestor dans le plan ; CLI `plan` ; phase et avancement de l'Accueil lus dans le plan ; correctif : `relancer-nestor.cmd` fiable"
         ecrans: Accueil (cartes)
         preuve: Plan de Nestor importé et identique à ce document (lots, états, commits) ; lot du bac à sable dont l'état et le commit s'écrivent dans son plan ; relance réussie à la clôture
+        commit: 75f291d
       - id: L1-07e
         titre: Robustesse des lots
         module: LOTS
