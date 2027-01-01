@@ -111,7 +111,7 @@ export function routesAccueil({ file, config, donnees, maintenant = Date.now }: 
     }
     evenements.sort((a, b) => b.le - a.le || b.id - a.id);
 
-    return c.json({ projets, attentes, travail, suite, coherence, evenements: evenements.slice(0, EVENEMENTS_MAX) });
+    return c.json({ nom: config().nom ?? null, projets, attentes, travail, suite, coherence, evenements: evenements.slice(0, EVENEMENTS_MAX) });
   });
 
   return api;

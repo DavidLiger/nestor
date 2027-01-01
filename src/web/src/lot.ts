@@ -110,11 +110,29 @@ export interface Decision {
   oui: boolean;
   commentaire?: string;
   checklist?: LigneChecklist[];
+  ecarts?: { id: string; accepte: boolean; motif: string }[];
 }
 
 export const envoyerDecision = (projet: string, lot: string, d: Decision) => poster(`${urlLot(projet, lot)}/decision`, d);
 
 export const annulerLeLot = (projet: string, lot: string) => poster(`${urlLot(projet, lot)}/annuler`, {});
+
+export interface FicheLot {
+  contenu: string | null;
+  preuve: string | null;
+  rubriques: Record<string, string>;
+  liens: {
+    branche: { nom: string; url: string | null } | null;
+    demande: { numero: number; url: string; etat: string } | null;
+    commit: { id: string; url: string | null } | null;
+    preuves: string | null;
+  };
+}
+
+export const lireFiche = async (projet: string, lot: string): Promise<FicheLot> => json<FicheLot>(await fetch(`${urlLot(projet, lot)}/fiche`));
+
+export const lirePatch = async (projet: string, lot: string) =>
+  json<{ source: 'commit' | 'travail' | null; texte: string; coupe: boolean }>(await fetch(`${urlLot(projet, lot)}/patch`));
 
 /** Étapes de la machine de lot, en français. */
 export const NOMS_ETAPES: Record<string, string> = {
@@ -155,6 +173,7 @@ export const NOMS_ISSUES: Record<string, string> = {
 export function pastilleLot(v: VueLot): { texte: string; fond: string; couleur: string } {
   const t = v.tache;
   const orange = { fond: '#FDF0E1', couleur: '#9A4A0B' };
+  if (!t && (v.lot.etat === 'valide' || v.lot.etat === 'livre')) return { texte: 'validé', fond: '#E7F3EC', couleur: '#2F7D4F' };
   if (!t) return { texte: 'pas encore lancé', fond: '#F1EEE7', couleur: '#4A515E' };
   if (t.etat === 'finie') {
     if (t.issue === 'reussite') return { texte: 'validé', fond: '#E7F3EC', couleur: '#2F7D4F' };

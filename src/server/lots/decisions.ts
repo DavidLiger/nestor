@@ -49,6 +49,18 @@ export function preparerDecision(t: Tache, oui: boolean, commentaire: string, li
   return details;
 }
 
+/** Écarts d'un lot tranchés depuis l'interface (mêmes contrôles que « lot decider --ecart »). */
+export function preparerEcarts(t: Tache, oui: boolean, decisions: { id: string; accepte: boolean; motif: string }[]) {
+  if (t.etat !== 'attente' || t.etape !== 'trancher') throw new ErreurDecision('pas-en-attente', `Tâche ${t.id} : aucun écart à trancher (étape ${t.etape})`);
+  const connus = new Set((lireDonneesLot(t).supervision?.ecarts ?? []).map((e) => e.id));
+  for (const x of decisions) {
+    if (!connus.has(x.id)) throw new ErreurDecision('invalide', `Écart ${x.id} inconnu pour ce lot`);
+    if (!x.accepte && !x.motif.trim()) throw new ErreurDecision('invalide', `Écart ${x.id} : motif obligatoire pour refuser`);
+  }
+  if (oui !== decisions.length > 0) throw new ErreurDecision('invalide', 'Écarts : « oui » avec au moins une décision, « non » sans aucune');
+  return decisions;
+}
+
 export interface OptionsAnnulation {
   file: FileTaches;
   contexte: ContexteLot;

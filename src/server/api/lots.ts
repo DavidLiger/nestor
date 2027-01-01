@@ -13,8 +13,10 @@ import { z } from 'zod';
 import type { Config } from '../config.js';
 import type { Etat } from '../etat.js';
 import type { Journal } from '../journal.js';
-import { annulerLotEtTache, ErreurDecision, preparerDecision, tacheDuLot } from '../lots/decisions.js';
+import { annulerLotEtTache, ErreurDecision, preparerDecision, preparerEcarts, tacheDuLot } from '../lots/decisions.js';
 import { lireDonneesLot, NOM_MACHINE_LOT, prefixeMotif, type LigneChecklist } from '../lots/machine.js';
+import { liensLot, patchLot } from '../lots/liens.js';
+import { trouverLot } from '../projets/plan-maitre.js';
 import { donneesVues, friseLot, passagesVus, questionDe } from '../lots/vue.js';
 import type { FileTaches, Tache } from '../moteur/file.js';
 import { lireFicheLot } from '../projets/formats.js';
@@ -46,6 +48,10 @@ const schemaDecision = z
     checklist: z
       .array(z.object({ n: z.number().int().positive(), ok: z.boolean(), commentaire: z.string().max(2000).default('') }).strict())
       .max(200)
+      .optional(),
+    ecarts: z
+      .array(z.object({ id: z.string(), accepte: z.boolean(), motif: z.string().max(2000).default('') }).strict())
+      .max(100)
       .optional(),
   })
   .strict();
@@ -144,6 +150,57 @@ export function routesLots(o: OptionsLots): Hono {
     });
   });
 
+  /** Lot dans la copie principale, sa tâche la plus récente et son commit de code. */
+  const lotDe = async (projet: string, lot: string) => {
+    const suivi = suiviDe(projet);
+    if (!suivi) return null;
+    const t = tacheDuLot(o.file, projet, lot);
+    const d = t ? lireDonneesLot(t) : undefined;
+    const worktree = d?.worktree && fs.existsSync(d.worktree) ? d.worktree : null;
+    const nestor = (worktree ? await lireNestor(worktree) : undefined) ?? (await lireNestor(suivi.dossier));
+    const l = nestor ? trouverLot(nestor.plan, lot) : undefined;
+    if (!l && !t) return null;
+    return { suivi, d, l, worktree, commit: d?.livraison?.commit ?? l?.commit ?? null };
+  };
+
+  api.get('/projets/:projet/lots/:lot/fiche', async (c) => {
+    const { projet, lot } = c.req.param();
+    try {
+      const x = await lotDe(projet, lot);
+      if (!x) return c.json({ erreur: `Lot inconnu : ${projet}/${lot}.` }, 404);
+      const { suivi, d, l, worktree, commit } = x;
+      const fichier = path.join(worktree ?? suivi.dossier, '.nestor', 'lots', `${lot}.md`);
+      let rubriques: Record<string, string> = {};
+      if (fs.existsSync(fichier)) {
+        try {
+          const r = lireFicheLot(fs.readFileSync(fichier, 'utf8')).rubriques;
+          rubriques = Object.fromEntries(RUBRIQUES_VUES.filter((n) => r[n]?.trim()).map((n) => [n, masquerSecrets(r[n]!.trim())]));
+        } catch {
+          rubriques = {}; // fiche illisible : rien à montrer
+        }
+      }
+      return c.json({
+        contenu: l?.contenu ?? null,
+        preuve: l?.preuve ?? null,
+        rubriques,
+        liens: await liensLot(suivi.dossier, lot, commit, d?.livraison?.demande ?? null),
+      });
+    } catch (err) {
+      return erreur(c, err);
+    }
+  });
+
+  api.get('/projets/:projet/lots/:lot/patch', async (c) => {
+    const { projet, lot } = c.req.param();
+    try {
+      const x = await lotDe(projet, lot);
+      if (!x) return c.json({ erreur: `Lot inconnu : ${projet}/${lot}.` }, 404);
+      return c.json(await patchLot(x.suivi.dossier, lot, x.commit, x.worktree));
+    } catch (err) {
+      return erreur(c, err);
+    }
+  });
+
   api.post('/projets/:projet/lots/:lot/decision', async (c) => {
     const projet = c.req.param('projet');
     const lot = c.req.param('lot');
@@ -156,7 +213,7 @@ export function routesLots(o: OptionsLots): Hono {
       if (t.etat !== 'attente' || t.etape !== corps.etape)
         return c.json({ erreur: `La question a changé (tâche ${t.id} : ${t.etat}, étape « ${t.etape} ») : la page se met à jour.` }, 409);
       const lignes: LigneChecklist[] | undefined = corps.checklist?.map((l) => ({ n: l.n, ok: l.ok, commentaire: l.commentaire.trim() }));
-      const details = preparerDecision(t, corps.oui, corps.commentaire, lignes);
+      const details = corps.ecarts ? preparerEcarts(t, corps.oui, corps.ecarts) : preparerDecision(t, corps.oui, corps.commentaire, lignes);
       o.decider(t.id, corps.oui, corps.commentaire.trim(), details);
       journal('INFO', `Interface : décision « ${corps.oui ? 'oui' : 'non'} » sur ${projet}/${lot} (tâche ${t.id}, étape ${t.etape})`);
       const apres = o.file.lire(t.id)!;

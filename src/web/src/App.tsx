@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useDonnees } from './donnees';
 import { BarreHaut } from './composants/BarreHaut';
-import { ColonneWidgets } from './composants/ColonneWidgets';
 import { Mascotte } from './composants/Mascotte';
 import { Onglets, type IdOnglet } from './composants/Onglets';
-import { ZoneVide } from './composants/ZoneVide';
 import { Accueil } from './pages/Accueil';
+import { Fiche } from './pages/Fiche';
 import { LotEnCours } from './pages/LotEnCours';
+import { Plan } from './pages/Plan';
 import { useVersionEnAttente } from './saisie';
 import { garderVue, lireVue } from './vue';
 
@@ -17,13 +17,14 @@ const CONSTRUCTION = new Date(__CONSTRUCTION__).toLocaleString('fr-FR', { dateSt
 function Cadre({ onDeconnexion }: { onDeconnexion: () => void }) {
   const donnees = useDonnees();
   const [vue, setVue] = useState(lireVue);
-  const { onglet, projet, lot } = vue;
+  const { onglet, projet, lot, fiche } = vue;
   const setProjet = useCallback((p: string) => setVue((v) => ({ ...v, projet: p })), []);
   const setLot = useCallback((l: string | null) => setVue((v) => (v.lot === l ? v : { ...v, lot: l })), []);
   // Changer d'onglet à la main reprend le lot par défaut (les attentes d'abord).
-  const setOnglet = (o: IdOnglet) => setVue((v) => ({ ...v, onglet: o, lot: o === v.onglet ? v.lot : null }));
+  const setOnglet = (o: IdOnglet) => setVue((v) => ({ ...v, onglet: o, lot: o === v.onglet ? v.lot : null, fiche: null }));
   const ouvrirLot = (p: string, l: string) =>
-    setVue((v) => ({ onglet: 'lot', projet: v.projet === 'tous' || v.projet === p ? v.projet : 'tous', lot: `${p}/${l}` }));
+    setVue((v) => ({ onglet: 'lot', fiche: null, projet: v.projet === 'tous' || v.projet === p ? v.projet : 'tous', lot: `${p}/${l}` }));
+  const ouvrirFiche = (p: string, l: string) => setVue((v) => ({ ...v, onglet: 'plan', fiche: `${p}/${l}` }));
   const versionEnAttente = useVersionEnAttente();
   useEffect(() => garderVue(vue), [vue]);
 
@@ -60,14 +61,11 @@ function Cadre({ onDeconnexion }: { onDeconnexion: () => void }) {
         style={{ maxWidth: 1360, padding: '28px 24px', gap: 24 }}
       >
         {onglet === 'lot' ? (
-          <LotEnCours projet={projetValide} choix={lot} onChoisir={setLot} tic={donnees.tic} onNonConnecte={onDeconnexion} />
+          <LotEnCours projet={projetValide} choix={lot} onChoisir={setLot} tic={donnees.tic} onNonConnecte={onDeconnexion} onFiche={ouvrirFiche} />
+        ) : onglet === 'plan' && fiche ? (
+          <Fiche cle={fiche} tic={donnees.tic} onPlan={() => setOnglet('plan')} onNonConnecte={onDeconnexion} />
         ) : onglet === 'plan' ? (
-          <>
-            <div className="flex min-w-0 flex-col" style={{ flex: '999 1 640px', gap: 22 }}>
-              <ZoneVide titre="Plan" lot="L1-07d" />
-            </div>
-            <ColonneWidgets />
-          </>
+          <Plan projet={projetValide} projets={donnees.projets} onProjet={setProjet} tic={donnees.tic} onFiche={ouvrirFiche} onLot={ouvrirLot} onNonConnecte={onDeconnexion} />
         ) : (
           <Accueil
             projet={projetValide}

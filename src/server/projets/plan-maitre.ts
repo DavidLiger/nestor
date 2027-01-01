@@ -44,7 +44,7 @@ const schemaLot = z
 export const CHAMPS_PROPOSABLES = ['titre', 'contenu', 'preuve'] as const;
 export const ETATS_ECART = ['ouvert', 'accepte', 'refuse'] as const;
 
-const schemaProposition = z.discriminatedUnion('type', [
+export const schemaProposition = z.discriminatedUnion('type', [
   z.object({ type: z.literal('champ'), lot: id, champ: z.enum(CHAMPS_PROPOSABLES), avant: z.string(), apres: texte }).strict(),
   z.object({ type: z.literal('nouveau-lot'), phase: id, lot: z.object({ id, titre: texte, module: id, contenu: texte, preuve: texte.optional() }).strict() }).strict(),
 ]);

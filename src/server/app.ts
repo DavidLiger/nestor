@@ -8,6 +8,10 @@ import { routesAccueil } from './api/accueil.js';
 import { routesFlux } from './api/flux.js';
 import { routesLecture } from './api/lecture.js';
 import { routesLots, type Decideur } from './api/lots.js';
+import { routesPlan } from './api/plan.js';
+import { creerFournisseur } from './ia/fabrique.js';
+import type { FournisseurIA } from './ia/types.js';
+import type { EntreeLot } from './lots/machine.js';
 import { lireConfig } from './config.js';
 import { Etat } from './etat.js';
 import type { Journal } from './journal.js';
@@ -40,9 +44,13 @@ export type OptionsApp = {
   decider?: Decideur;
   /** Retour arrière Git d'un lot annulé (remplaçable dans les tests). */
   annulerGit?: (c: ContexteLot, f: Forge | null) => Promise<string[]>;
+  /** Fournisseur des demandes (remplaçable dans les tests). */
+  ia?: FournisseurIA;
+  /** Met un lot dans la file du moteur (onglet Plan). */
+  lancer?: (e: EntreeLot) => number;
 };
 
-export function creerApp({ donnees, dossierWeb, version, journal, cookie = COOKIE, file, decider, annulerGit }: OptionsApp) {
+export function creerApp({ donnees, dossierWeb, version, journal, cookie = COOKIE, file, decider, annulerGit, ia, lancer }: OptionsApp) {
   const etat = new Etat(donnees);
   const fileLecture = file ?? new FileTaches(donnees);
   const demarreLe = new Date();
@@ -144,6 +152,9 @@ export function creerApp({ donnees, dossierWeb, version, journal, cookie = COOKI
 
   // Lots de l'écran « Lot en cours » : vue d'un lot, décisions de David, annulation.
   app.route('/api', routesLots({ file: fileLecture, config: () => lireConfig(donnees), etat, donnees, decider, annulerGit, journal }));
+
+  // Onglet Plan : plan, demandes, écarts, lancement d'un lot.
+  app.route('/api', routesPlan({ file: fileLecture, config: () => lireConfig(donnees), donnees, ia: () => ia ?? creerFournisseur(lireConfig(donnees), donnees, etat), lancer, journal }));
 
   app.all('/api/*', (c) => c.json({ erreur: 'Introuvable.' }, 404));
 

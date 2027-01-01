@@ -3,6 +3,8 @@
  * widgets « À faire pour moi », « Je travaille sur », « Cohérence du plan ». Seules de vraies données.
  * Pas de « Une demande ? » (L1-07d), de « Cette nuit » (L3-12) ni de « Forfait Claude » (L3-11).
  */
+import { Demande } from '../composants/Demande';
+import { useBrouillon } from '../saisie';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { lireAccueil, type AttenteAccueil, type ProjetAccueil, type TravailAccueil, type VueAccueil } from '../accueil';
 import { Icone } from '../composants/Icones';
@@ -103,7 +105,7 @@ function Bandeau({ v, ouvrir }: { v: VueAccueil; ouvrir: Ouvrir }) {
       <Mascotte taille={96} />
       <div className="flex flex-col" style={{ flex: '1 1 260px', gap: 6 }}>
         <h2 className="m-0" style={{ fontSize: 30, fontWeight: 700 }}>
-          {h >= 18 || h < 5 ? 'Bonsoir David.' : 'Bonjour David.'}
+          {`${h >= 18 || h < 5 ? 'Bonsoir' : 'Bonjour'}${v.nom ? ` ${v.nom}` : ''}.`}
         </h2>
         <span style={{ fontSize: 15, color: '#D8DDE8', lineHeight: 1.5 }}>
           {n === 0 ? "Rien ne t'attend." : n === 1 ? "1 chose t'attend." : `${n} choses t'attendent.`}
@@ -304,6 +306,8 @@ export function Accueil({ projet, nomProjet, tic, projetsSuivis, onOuvrirLot, on
     };
   }, [tic, projetsSuivis, onNonConnecte]);
 
+  const [projetDemande, setProjetDemande] = useBrouillon('accueil:projet-demande', '');
+
   if (!v)
     return (
       <section className="carte w-full" aria-label="Accueil">
@@ -311,6 +315,7 @@ export function Accueil({ projet, nomProjet, tic, projetsSuivis, onOuvrirLot, on
       </section>
     );
 
+  const choisiDemande = projet !== 'tous' ? projet : v.projets.some((p) => p.id === projetDemande) ? projetDemande : v.projets[0]?.id;
   const projets = v.projets.filter((p) => projet === 'tous' || p.id === projet);
   const evenements = v.evenements.filter((e) => projet === 'tous' || e.nomProjet === nomProjet);
   const coherence = v.coherence.filter((c) => projet === 'tous' || c.nomProjet === nomProjet);
@@ -344,6 +349,20 @@ export function Accueil({ projet, nomProjet, tic, projetsSuivis, onOuvrirLot, on
             </section>
           </div>
         </section>
+        {choisiDemande && (
+          <>
+            {projet === 'tous' && v.projets.length > 1 && (
+              <select aria-label="Demande pour" value={choisiDemande} onChange={(e) => setProjetDemande(e.target.value)} style={{ alignSelf: 'flex-start', padding: '9px 12px', border: `1px solid ${BORD}`, borderRadius: 10, fontFamily: 'inherit', background: '#FFFFFF' }}>
+                {v.projets.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    Demande pour : {p.nom}
+                  </option>
+                ))}
+              </select>
+            )}
+            <Demande key={choisiDemande} titre="Une demande ?" projet={choisiDemande} onNonConnecte={onNonConnecte} />
+          </>
+        )}
         <section className="carte" aria-label="Aujourd'hui">
           <h2 className="m-0" style={titreCarte}>
             Aujourd'hui

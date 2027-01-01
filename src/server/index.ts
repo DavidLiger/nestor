@@ -5,6 +5,7 @@ import { creerApp, nomCookie } from './app.js';
 import { dossierDonnees, dossierWeb, racineDepot } from './chemins.js';
 import { lireConfig } from './config.js';
 import { creerJournal } from './journal.js';
+import { NOM_MACHINE_LOT } from './lots/machine.js';
 import { creerMoteurNestor } from './moteur/nestor.js';
 
 const HOTE = '127.0.0.1'; // jamais 0.0.0.0 : l'accès distant passe par tailscale serve
@@ -33,6 +34,7 @@ const { app, fermer } = creerApp({
   cookie: nomCookie(config.port),
   file: moteur.file,
   decider: (id, oui, commentaire, details) => moteur.decider(id, oui, commentaire, details),
+  lancer: (e) => moteur.ajouter(NOM_MACHINE_LOT, e),
 });
 const fichierPid = path.join(donnees, 'etat', 'nestor.pid');
 

@@ -50,6 +50,8 @@ export const schemaConfig = z.object({
   port: z.number().int().min(1024).max(65535).default(4317),
   motDePasse: z.string().startsWith('scrypt$').optional(),
   dureeSessionJours: z.number().int().min(1).max(365).default(30),
+  /** Prénom affiché dans le bandeau de l'Accueil. */
+  nom: z.string().trim().max(60).optional(),
   ia: z
     .object({
       fournisseur: z.enum(['claude-cli']).default('claude-cli'),

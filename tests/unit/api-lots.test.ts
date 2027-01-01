@@ -6,6 +6,7 @@ import { creerApp } from '../../src/server/app.js';
 import type { EvenementServeur } from '../../src/server/evenements.js';
 import { Etat } from '../../src/server/etat.js';
 import { annulerLotEtTache } from '../../src/server/lots/decisions.js';
+import { adresseGitHub } from '../../src/server/lots/liens.js';
 import { donneesInitiales, MACHINE_LOT } from '../../src/server/lots/machine.js';
 import type { PlanLot } from '../../src/server/lots/plan.js';
 import { FRISE_LOT, friseLot, HORS_FRISE } from '../../src/server/lots/vue.js';
@@ -13,9 +14,10 @@ import { FileTaches } from '../../src/server/moteur/file.js';
 import { creerMoteurNestor } from '../../src/server/moteur/nestor.js';
 
 const temporaires: string[] = [];
-afterAll(() => {
-  for (const d of temporaires) fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-});
+// Suppression asynchrone : Windows libère le dossier d'un « git » terminé quand la boucle d'événements tourne.
+afterAll(async () => {
+  for (const d of temporaires) await fs.promises.rm(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+}, 60_000);
 
 const PLAN: PlanLot = {
   specification: { objectif: 'Ajouter la ligne trois.', criteres: ['a.txt contient trois'] },
@@ -206,5 +208,19 @@ describe('API des lots (écran « Lot en cours »)', { timeout: 60_000 }, () => 
     expect(e.annulations).toEqual(['L-01']);
     expect(e.file.lire(a)).toMatchObject({ etat: 'finie', issue: 'echec' });
     e.fin();
+  });
+
+  it('fiche : contenu du plan et liens ; patch absent sans commit ; lot inconnu refusé', async () => {
+    const { lire } = preparer();
+    const f = await (await lire('/api/projets/essai/lots/L-01/fiche')).json();
+    expect(f).toMatchObject({ rubriques: {}, liens: { commit: null, demande: null } });
+    const p = await (await lire('/api/projets/essai/lots/L-01/patch')).json();
+    expect(p).toEqual({ source: null, texte: '', coupe: false });
+    expect((await lire('/api/projets/essai/lots/L-99/fiche')).status).toBe(404);
+  });
+
+  it('adresse web du dépôt d\'après origin', () => {
+    for (const o of ['https://github.com/a/b.git', 'git@github.com:a/b.git', 'https://github.com/a/b\n']) expect(adresseGitHub(o)).toBe('https://github.com/a/b');
+    expect(adresseGitHub('D:/dev/depot')).toBeNull();
   });
 });

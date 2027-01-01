@@ -30,14 +30,14 @@ test('connexion puis cadre de l\'interface', async ({ page }) => {
   await expect(page.getByText('Je suis au repos')).toBeVisible();
 });
 
-test('onglets : trois cliquables, quatre grisés, zones vides ou lot en cours, colonne de widgets', async ({ page }) => {
+test('onglets : trois cliquables, quatre grisés, plan ou lot en cours, colonne de widgets', async ({ page }) => {
   await seConnecter(page);
   const nav = page.getByRole('navigation', { name: 'Onglets' });
   await expect(nav.getByRole('button')).toHaveText([/Accueil/, /Conception/, /Plan/, /Lot en cours/, /Architecture/, /Livraison/, /Documents/]);
 
   await expect(page.getByRole('region', { name: 'Prochaine action' })).toBeVisible();
   await nav.getByRole('button', { name: 'Plan' }).click();
-  await expect(page.getByText('construite en L1-07d')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Plan · Projet de test' })).toBeVisible();
   await nav.getByRole('button', { name: /Lot en cours/ }).click();
   await expect(page.getByRole('navigation', { name: 'Lots menés' })).toBeVisible();
   await nav.getByRole('button', { name: 'Accueil' }).click();

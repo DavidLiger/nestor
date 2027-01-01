@@ -61,6 +61,7 @@ export interface CoherenceAccueil {
 }
 
 export interface VueAccueil {
+  nom: string | null;
   coherence: CoherenceAccueil[];
   projets: ProjetAccueil[];
   attentes: AttenteAccueil[];

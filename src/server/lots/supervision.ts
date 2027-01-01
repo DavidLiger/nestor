@@ -201,7 +201,7 @@ export async function diffDuCommit(racine: string, commit: string): Promise<stri
 
 // ----- Registre -----
 
-const ecrirePlan = (racine: string, ecarts: Ecart[], appliquees: Proposition[] = []) => {
+export const ecrirePlan = (racine: string, ecarts: Ecart[], appliquees: Proposition[] = []) => {
   const fichier = path.join(racine, '.nestor', 'plan.yaml');
   const texteNeuf = ecrireEcartsDansTexte(lireLF(fichier), ecarts, appliquees);
   lirePlanMaitre(texteNeuf, '.nestor/plan.yaml');

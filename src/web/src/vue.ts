@@ -5,10 +5,12 @@ export interface Vue {
   onglet: IdOnglet;
   projet: string;
   lot: string | null;
+  /** Fiche ouverte dans l'onglet Plan (« projet/lot »). */
+  fiche: string | null;
 }
 
 const CLE = 'nestor.vue';
-const PAR_DEFAUT: Vue = { onglet: 'accueil', projet: 'tous', lot: null };
+const PAR_DEFAUT: Vue = { onglet: 'accueil', projet: 'tous', lot: null, fiche: null };
 
 export function lireVue(): Vue {
   try {

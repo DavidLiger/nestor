@@ -15,6 +15,7 @@
 - **Onglets** (avec icône et compteur) : Accueil · Conception · Plan · Lot en cours · Architecture · Livraison · Documents.
 - Colonne de widgets à droite selon la page.
 - Bandeau « Nouvelle version prête » avec « Recharger maintenant », affiché quand une saisie retient le rechargement (ajouté en L1-07b2, non dessiné dans la maquette).
+- Plan : bouton « Lancer » sur un lot à venir (demande préremplie, modifiable) et widget « Copie principale » (« Mettre à jour la copie ») ; ajoutés en L1-07d, non dessinés dans la maquette.
 - Règle de la conception : on y prépare et on valide ; une fois validé, chaque élément vit dans son onglet (documents → Documents, lots → Plan).
 
 ## Pages

@@ -21,13 +21,13 @@ import {
   type LotMene,
   type VueLot,
 } from '../lot';
-import { useSaisie } from '../saisie';
+import { oublierBrouillons, useBrouillon } from '../saisie';
 
 const GRIS = '#555D6B';
 const TEXTE = '#3F4652';
 const BORD = '#D6CFBF';
 
-const bouton = (principal: boolean, actif = true): CSSProperties => ({
+export const bouton = (principal: boolean, actif = true): CSSProperties => ({
   display: 'inline-flex',
   alignItems: 'center',
   justifyContent: 'center',
@@ -48,7 +48,7 @@ const bouton = (principal: boolean, actif = true): CSSProperties => ({
 const champ: CSSProperties = { padding: '9px 12px', border: `1px solid ${BORD}`, borderRadius: 10, fontSize: 14, fontFamily: 'inherit', background: '#FFFFFF' };
 const etiquette: CSSProperties = { fontSize: 11, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: '#8A5A12' };
 
-function Carte({ titre, sous, children, style }: { titre?: string; sous?: ReactNode; children: ReactNode; style?: CSSProperties }) {
+export function Carte({ titre, sous, children, style }: { titre?: string; sous?: ReactNode; children: ReactNode; style?: CSSProperties }) {
   return (
     <section className="carte" style={style} aria-label={titre}>
       {titre && (
@@ -64,7 +64,7 @@ function Carte({ titre, sous, children, style }: { titre?: string; sous?: ReactN
   );
 }
 
-function Erreur({ texte }: { texte: string | null }) {
+export function Erreur({ texte }: { texte: string | null }) {
   if (!texte) return null;
   return (
     <p role="alert" className="m-0 rounded-md px-3 py-2 text-sm" style={{ background: '#FDECEA', color: '#B42318' }}>
@@ -136,9 +136,13 @@ const sousCarte: CSSProperties = { padding: 16, borderRadius: 14, background: '#
 
 type Envoyer = (d: Omit<Decision, 'tache' | 'etape'>) => Promise<boolean>;
 
+/** Début des clés de brouillon d'un lot, puis de la question en cours. */
+const prefixeLot = (v: VueLot) => `lot:${v.projet.id}/${v.lot.id}:`;
+const cleQuestion = (v: VueLot) => `${prefixeLot(v)}${v.tache?.id}:${v.tache?.etape}:${v.tache?.majLe}:`;
+const SANS_REPONSE: Record<number, { ok?: boolean; commentaire: string }> = {};
+
 function PlanAValider({ v, envoyer, occupe }: { v: VueLot; envoyer: Envoyer; occupe: boolean }) {
-  const [commentaire, setCommentaire] = useState('');
-  useSaisie(commentaire !== '');
+  const [commentaire, setCommentaire] = useBrouillon(`${cleQuestion(v)}plan`, '');
   const p = v.plan;
   if (!p) return <p className="m-0 text-sm">Plan absent.</p>;
   return (
@@ -212,9 +216,8 @@ function PlanAValider({ v, envoyer, occupe }: { v: VueLot; envoyer: Envoyer; occ
 
 function Checklist({ v, envoyer, occupe }: { v: VueLot; envoyer: Envoyer; occupe: boolean }) {
   const lignes = v.plan?.checklist ?? [];
-  const [reponses, setReponses] = useState<Record<number, { ok?: boolean; commentaire: string }>>({});
+  const [reponses, setReponses] = useBrouillon(`${cleQuestion(v)}tests`, SANS_REPONSE);
   const r = (n: number) => reponses[n] ?? { commentaire: '' };
-  useSaisie(Object.keys(reponses).length > 0);
   const changer = (n: number, p: Partial<{ ok: boolean; commentaire: string }>) => setReponses((x) => ({ ...x, [n]: { ...r(n), ...p } }));
   const complet = lignes.every((_, i) => r(i + 1).ok !== undefined && (r(i + 1).ok || r(i + 1).commentaire.trim()));
   const nbOk = lignes.filter((_, i) => r(i + 1).ok === true).length;
@@ -275,9 +278,8 @@ function Checklist({ v, envoyer, occupe }: { v: VueLot; envoyer: Envoyer; occupe
   );
 }
 
-function AvecCommentaire(props: { libelle: string; oui: string; non: string; nonObligatoire?: boolean; confirmerNon?: string; envoyer: Envoyer; occupe: boolean }) {
-  const [commentaire, setCommentaire] = useState('');
-  useSaisie(commentaire !== '');
+function AvecCommentaire(props: { cle: string; libelle: string; oui: string; non: string; nonObligatoire?: boolean; confirmerNon?: string; envoyer: Envoyer; occupe: boolean }) {
+  const [commentaire, setCommentaire] = useBrouillon(props.cle, '');
   const nonPossible = !props.occupe && (!props.nonObligatoire || !!commentaire.trim());
   return (
     <>
@@ -320,6 +322,41 @@ function Ecarts({ s }: { s: VueLot['supervision'] }) {
   );
 }
 
+const AUCUN_CHOIX: Record<string, { accepte?: boolean; motif: string }> = {};
+
+/** Écarts tranchés un par un ; ceux sans décision restent ouverts. */
+function Trancher({ v, envoyer, occupe }: { v: VueLot; envoyer: Envoyer; occupe: boolean }) {
+  const [choix, setChoix] = useBrouillon(`${cleQuestion(v)}ecarts`, AUCUN_CHOIX);
+  const ecarts = v.supervision?.ecarts ?? [];
+  const changer = (id: string, p: Partial<{ accepte: boolean; motif: string }>) => setChoix((x) => ({ ...x, [id]: { ...(x[id] ?? { motif: '' }), ...p } }));
+  const pris = ecarts.flatMap((e) => (choix[e.id]?.accepte === undefined ? [] : [{ id: e.id, accepte: choix[e.id]!.accepte!, motif: choix[e.id]!.motif.trim() }]));
+  const incomplet = pris.some((x) => !x.accepte && !x.motif);
+  return (
+    <>
+      <Ecarts s={v.supervision} />
+      {ecarts.map((e) => (
+        <div key={e.id} style={sousCarte} aria-label={`Décision ${e.id}`}>
+          <b style={{ fontSize: 14 }}>{e.id}</b>
+          <div className="flex flex-wrap" style={{ gap: 8 }}>
+            <button type="button" aria-pressed={choix[e.id]?.accepte === true} style={bouton(choix[e.id]?.accepte === true)} onClick={() => changer(e.id, { accepte: true })}>
+              Accepter
+            </button>
+            <button type="button" aria-pressed={choix[e.id]?.accepte === false} style={bouton(choix[e.id]?.accepte === false)} onClick={() => changer(e.id, { accepte: false })}>
+              Refuser
+            </button>
+          </div>
+          <input type="text" aria-label={`Motif pour ${e.id}`} placeholder="Motif (obligatoire pour refuser)" value={choix[e.id]?.motif ?? ''} onChange={(x) => changer(e.id, { motif: x.target.value })} style={champ} />
+        </div>
+      ))}
+      <div>
+        <button type="button" disabled={occupe || incomplet} style={bouton(true, !occupe && !incomplet)} onClick={() => void envoyer({ oui: pris.length > 0, ecarts: pris })}>
+          {pris.length ? `Enregistrer mes ${pris.length} décision(s)` : 'Laisser les écarts ouverts'}
+        </button>
+      </div>
+    </>
+  );
+}
+
 /** « À toi de jouer » : ce que la tâche attend de David, selon l'étape. */
 function AToiDeJouer({ v, envoyer, occupe }: { v: VueLot; envoyer: Envoyer; occupe: boolean }) {
   const t = v.tache!;
@@ -331,7 +368,7 @@ function AToiDeJouer({ v, envoyer, occupe }: { v: VueLot; envoyer: Envoyer; occu
     'valider-lot': ['À toi de jouer : valider le lot', 'Oui : commit, push et demande de fusion. Non : retour au code avec ton motif.'],
     bloque: ['À toi de jouer : lot bloqué', `Reprise prévue à l'étape « ${NOMS_ETAPES[v.blocage?.reprise ?? ''] ?? v.blocage?.reprise ?? '?'} ».`],
   };
-  entetes.trancher = ['À toi de jouer : écarts de supervision', `La décision se prend en ligne de commande : npm run projet -- lot suivre ${v.projet.id} ${v.lot.id}`];
+  entetes.trancher = ['À toi de jouer : écarts de supervision', 'Accepte ou refuse chaque écart ; ceux sans décision restent ouverts.'];
   const [titre, sous] = entetes[t.etape] ?? ['À toi de jouer', v.question ?? ''];
   let contenu: ReactNode;
   switch (t.etape) {
@@ -345,7 +382,7 @@ function AToiDeJouer({ v, envoyer, occupe }: { v: VueLot; envoyer: Envoyer; occu
       contenu = (
         <>
           <code style={{ fontSize: 13 }}>{v.horsPlan?.join(', ')}</code>
-          <AvecCommentaire libelle="Commentaire (facultatif)" oui="Autoriser ces fichiers" non="Refuser (nouvel appel)" envoyer={envoyer} occupe={occupe} />
+          <AvecCommentaire cle={`${cleQuestion(v)}commentaire`} libelle="Commentaire (facultatif)" oui="Autoriser ces fichiers" non="Refuser (nouvel appel)" envoyer={envoyer} occupe={occupe} />
         </>
       );
       break;
@@ -365,7 +402,7 @@ function AToiDeJouer({ v, envoyer, occupe }: { v: VueLot; envoyer: Envoyer; occu
           ) : (
             <span style={{ fontSize: 13, color: GRIS }}>Fiche du lot non lue.</span>
           )}
-          <AvecCommentaire libelle="Motif si tu refuses (obligatoire pour refuser)" oui="Valider le lot" non="Refuser : retour au code" nonObligatoire envoyer={envoyer} occupe={occupe} />
+          <AvecCommentaire cle={`${cleQuestion(v)}commentaire`} libelle="Motif si tu refuses (obligatoire pour refuser)" oui="Valider le lot" non="Refuser : retour au code" nonObligatoire envoyer={envoyer} occupe={occupe} />
         </>
       );
       break;
@@ -375,7 +412,7 @@ function AToiDeJouer({ v, envoyer, occupe }: { v: VueLot; envoyer: Envoyer; occu
           <pre className="m-0" style={{ fontSize: 12, whiteSpace: 'pre-wrap', color: '#B42318', background: '#FFFFFF', padding: 12, borderRadius: 10, border: '1px solid #EBDDC6' }}>
             {v.blocage?.raison}
           </pre>
-          <AvecCommentaire
+          <AvecCommentaire cle={`${cleQuestion(v)}commentaire`}
             libelle="Consigne pour la reprise, ou motif de l'abandon (facultatif)"
             oui="Reprendre le lot"
             non="Abandonner le lot"
@@ -387,7 +424,7 @@ function AToiDeJouer({ v, envoyer, occupe }: { v: VueLot; envoyer: Envoyer; occu
       );
       break;
     case 'trancher':
-      contenu = <Ecarts s={v.supervision} />;
+      contenu = <Trancher v={v} envoyer={envoyer} occupe={occupe} />;
       break;
     default:
       contenu = <span style={{ fontSize: 14 }}>{v.question}</span>;
@@ -503,7 +540,7 @@ function Passages({ v }: { v: VueLot }) {
   );
 }
 
-function WidgetLot({ v }: { v: VueLot }) {
+function WidgetLot({ v, onFiche }: { v: VueLot; onFiche: () => void }) {
   const lignes: [string, ReactNode][] = [];
   if (v.lot.module) lignes.push(['Module', v.lot.module]);
   if (v.lot.type) lignes.push(['Type', v.lot.type]);
@@ -523,6 +560,9 @@ function WidgetLot({ v }: { v: VueLot }) {
           </span>
         ))}
       </div>
+      <button type="button" style={bouton(false)} onClick={onFiche}>
+        Voir la fiche
+      </button>
     </Carte>
   );
 }
@@ -564,9 +604,10 @@ interface Props {
   /** Change à chaque événement du flux : la page relit. */
   tic: number;
   onNonConnecte: () => void;
+  onFiche: (projet: string, lot: string) => void;
 }
 
-export function LotEnCours({ projet, choix, onChoisir, tic, onNonConnecte }: Props) {
+export function LotEnCours({ projet, choix, onChoisir, tic, onNonConnecte, onFiche }: Props) {
   const [lots, setLots] = useState<LotMene[] | null>(null);
   const [vue, setVue] = useState<VueLot | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -599,6 +640,7 @@ export function LotEnCours({ projet, choix, onChoisir, tic, onNonConnecte }: Pro
     try {
       const v = await lireVueLot(projetCourant, lotCourant);
       setVue(v);
+      oublierBrouillons(prefixeLot(v), v.tache?.etat === 'attente' ? cleQuestion(v) : undefined);
     } catch (e) {
       echec(e);
     }
@@ -670,7 +712,7 @@ export function LotEnCours({ projet, choix, onChoisir, tic, onNonConnecte }: Pro
           <span style={{ fontSize: 14, color: GRIS }}>Lecture…</span>
         </Carte>
       ) : (
-        <div className="flex w-full flex-col" style={{ gap: 20 }} onPointerDownCapture={() => onChoisir(cle(courant))} onInputCapture={() => onChoisir(cle(courant))}>
+        <div className="flex w-full flex-col" style={{ gap: 20 }} onPointerDownCapture={() => onChoisir(cle(courant))} onFocusCapture={() => onChoisir(cle(courant))}>
           <div className="flex flex-wrap items-end" style={{ gap: 12 }}>
             <div className="flex flex-col" style={{ flex: '1 1 400px', gap: 6 }}>
               <span style={{ fontSize: 13, color: GRIS }}>{[v.projet.nom, v.lot.module, v.lot.id].filter(Boolean).join(' › ')}</span>
@@ -695,7 +737,7 @@ export function LotEnCours({ projet, choix, onChoisir, tic, onNonConnecte }: Pro
               <Passages v={v} />
             </div>
             <aside aria-label="Widgets" className="flex flex-col" style={{ flex: '1 1 300px', maxWidth: 400, gap: 18 }}>
-              <WidgetLot v={v} />
+              <WidgetLot v={v} onFiche={() => onFiche(v.projet.id, v.lot.id)} />
               <WidgetDecision v={v} envoyer={envoyer} annuler={annuler} occupe={occupe} />
             </aside>
           </div>
