@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import type { Config } from '../config.js';
-import type { Etat } from '../etat.js';
+import type { BilanAppels, BilanEtape, Etat } from '../etat.js';
 import { ErreurIA, type FournisseurIA, type ReponseIA } from '../ia/types.js';
 import type { Journal } from '../journal.js';
 import { Executeur } from '../moteur/commandes.js';
@@ -39,7 +39,7 @@ import {
 } from '../projets/profils.js';
 import { masquerSecrets } from '../projets/secrets.js';
 import { consigneCode, consigneFiche, consignePlan, systemeLot, type InfosLot, type Travail } from './consignes.js';
-import { entetePlan, fichiersDuPlan, lireFicheIA, lirePlan, RUBRIQUES_IA, rubriquesDuPlan, type PlanLot } from './plan.js';
+import { entetePlan, fichiersDuPlan, lireFicheIA, lirePlan, problemesCommandes, RUBRIQUES_IA, rubriquesDuPlan, type PlanLot } from './plan.js';
 import {
   arbreTravail,
   carteDepot,
@@ -49,8 +49,10 @@ import {
   ecrireEtatLot,
   ecrirePlanLot,
   estFichierNestorDuLot,
+  fichiersDepot,
   fichiersNestorDuLot,
   restaurerTravail,
+  scriptsNpm,
   type EtatLot,
 } from './travail.js';
 
@@ -86,6 +88,8 @@ export const schemaEntreeLot = z
     lot: z.string().regex(ID),
     demande: z.string().trim().min(1, 'demande vide'),
     origine: z.string().regex(ID).optional(),
+    /** Une tâche par appel, même pour un petit lot (lot lancer --par-tache, L1-07e). */
+    parTache: z.boolean().optional(),
   })
   .strict();
 export type EntreeLot = z.infer<typeof schemaEntreeLot>;
@@ -208,6 +212,12 @@ export interface DependancesLot {
 const preuvesDuLot = (d: DonneesLot) => path.join(d.worktree!, ...fichiersNestorDuLot(d.entree.lot).preuves.split('/'));
 const nomPreuve = (ctx: ContexteEtape, suffixe?: string) => `${String(ctx.passage).padStart(4, '0')}-${ctx.etape}${suffixe ? `-${suffixe}` : ''}`;
 export const prefixeMotif = (projet: string, lot: string, tache: number) => `lot ${projet}/${lot} tâche ${tache} `;
+
+/** Coût par appel d'une étape (fiche et lot voir, L1-07e). */
+export function texteEtapeCout(e: BilanEtape): string {
+  const nb = (x: number) => x.toLocaleString('fr-FR');
+  return `${e.etape} : ${e.appels} appel(s), par appel ${nb(e.cacheCreationMoyen)} écrits en cache (max ${nb(e.cacheCreationMax)}), ${nb(e.cacheLectureMoyen)} lus en cache, ${nb(e.sortieMoyenne)} de sortie`;
+}
 const lireLF = (f: string) => fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
 const message = (e: unknown) => masquerSecrets(e instanceof Error ? `${e.name} : ${e.message}` : String(e));
 
@@ -278,6 +288,12 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
   const resetCompteurs = (d: DonneesLot) => {
     d.correctionsPortes = 0;
     d.refusSuite = 0;
+  };
+
+  /** Nouveau travail de l'étape code : les fichiers lus par BESOIN ne valaient que pour le travail précédent (L1-07e). */
+  const nouveauTravail = (d: DonneesLot, t: Travail) => {
+    d.travail = t;
+    d.besoins = [];
   };
 
   function infos(d: DonneesLot, n: DossierNestor): InfosLot {
@@ -365,9 +381,11 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
     const lot = d.entree.lot;
     const ficheOrigine = d.origine ? path.join(d.worktree!, '.nestor', 'lots', `${d.origine}.md`) : null;
     const relance = d.relance?.etape === 'plan' ? d.relance : undefined;
+    const scripts = scriptsNpm(d.worktree!);
     const consigne = consignePlan({
       infos: infos(d, n),
       carte: await carteDepot(d.worktree!),
+      scriptsNpm: scripts,
       origine: d.origine ? { id: d.origine, fiche: ficheOrigine && fs.existsSync(ficheOrigine) ? lireLF(ficheOrigine) : null } : undefined,
       refus: d.refusPlan,
       relance: relance && { problemes: relance.problemes, reponse: relance.reponse },
@@ -384,6 +402,8 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
     fs.writeFileSync(path.join(preuvesDuLot(d), `${nomPreuve(ctx)}.reponse.txt`), rep.texte, 'utf8');
     const lu = lirePlan(rep.texte, motifsExclus([profil]));
     if (!lu.ok) return relancer(d, 'plan', 'plan illisible ou invalide', '', lu.problemes, rep.texte);
+    const commandes = problemesCommandes(lu.plan, { scripts, fichiers: [...(await fichiersDepot(d.worktree!)), ...fichiersDuPlan(lu.plan)] });
+    if (commandes.length) return relancer(d, 'plan', 'checklist invalide', '', commandes, rep.texte);
     const declencheurs = declencheursTouches(profil, fichiersDuPlan(lu.plan));
     if (profil.verrou && lu.plan.dependances.length && !declencheurs.length) {
       const probleme = `dependances annoncées sans fichier de dépendances dans fichiers (${profil.verrou.declencheurs.join(', ')})`;
@@ -458,12 +478,12 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
         case 'valider-plan': {
           const ext = await extraire({ dossier: d.worktree!, fichiers: fichiersDuPlan(plan), source: 'travail', motifsExclus: motifs });
           const lignes = ext.fichiers.reduce((s, f) => s + (f.etat === 'present' ? f.lignes : 0), 0);
-          const petit = lignes <= cfg.lots.lignesLotPetit && plan.taches.length <= cfg.lots.tachesLotPetit;
-          d.travail = petit ? { mode: 'tout' } : { mode: 'tache', index: 0 };
+          const petit = !d.entree.parTache && lignes <= cfg.lots.lignesLotPetit && plan.taches.length <= cfg.lots.tachesLotPetit;
+          nouveauTravail(d, petit ? { mode: 'tout' } : { mode: 'tache', index: 0 });
           d.relance = undefined;
           resetCompteurs(d);
           ecrirePlanLot(d.worktree!, lot, { taches: tachesDuPlan(plan, 0) });
-          d.decisions.push(`Plan v${d.versionsPlan} validé${dec.commentaire ? ` : ${dec.commentaire}` : ''} (${petit ? 'tout le lot en un appel' : `${plan.taches.length} tâches, une par appel`})`);
+          d.decisions.push(`Plan v${d.versionsPlan} validé${dec.commentaire ? ` : ${dec.commentaire}` : ''} (${petit ? 'tout le lot en un appel' : `${plan.taches.length} tâches, une par appel${d.entree.parTache ? ', demandé au lancement' : ''}`})`);
           break;
         }
         case 'hors-plan':
@@ -496,7 +516,7 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
             }),
             `Lignes OK : ${lignes.filter((l) => l.ok).map((l) => l.n).join(', ') || 'aucune'} (à ne pas casser).`,
           ].join('\n');
-          d.travail = { mode: 'correction', motif: 'la checklist fonctionnelle de David a des lignes KO', texte };
+          nouveauTravail(d, { mode: 'correction', motif: 'la checklist fonctionnelle de David a des lignes KO', texte });
           d.relance = undefined;
           resetCompteurs(d);
           d.decisions.push(`Checklist n° ${d.checklists.length} : KO ${ko.map((l) => `ligne ${l.n} (${l.commentaire})`).join(', ')}`);
@@ -504,7 +524,7 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
           break;
         }
         case 'valider-lot':
-          d.travail = { mode: 'correction', motif: 'David a refusé la validation du lot', texte: `Motif de David : ${dec.commentaire || '(aucun motif donné)'}` };
+          nouveauTravail(d, { mode: 'correction', motif: 'David a refusé la validation du lot', texte: `Motif de David : ${dec.commentaire || '(aucun motif donné)'}` });
           d.relance = undefined;
           resetCompteurs(d);
           d.decisions.push(`Validation du lot refusée : ${dec.commentaire || '(sans motif)'}`);
@@ -525,8 +545,10 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
     else {
       const n = nestorDuLot(d);
       const t = d.travail!;
-      // Une tâche : ses fichiers, plus ceux déjà touchés par les tâches précédentes (leur code y est visible).
-      const extraits = t.mode === 'tache' ? [...plan.taches[t.index].fichiers, ...d.touches.filter((f) => permis.includes(f))] : permis;
+      // Paquet limité (L1-07e) : une tâche = ses fichiers ; une correction = les fichiers touchés par le lot ;
+      // tout le lot = tous les fichiers permis. Les autres se lisent par BESOIN.
+      const touchesPermis = d.touches.filter((f) => permis.includes(f));
+      const extraits = t.mode === 'tache' ? plan.taches[t.index].fichiers : t.mode === 'correction' && touchesPermis.length ? touchesPermis : permis;
       for (const f of extraits) fournis.add(f);
       const extraction = await extraire({
         dossier: d.worktree!,
@@ -542,6 +564,7 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
         plan,
         travail: t,
         permis,
+        joints: [...new Set([...extraits, ...d.besoins])],
         extraction: extraction.texte,
         besoins: d.besoins,
         relance: relance && { motif: relance.motif, detail: relance.detail, reponse: relance.reponse },
@@ -582,7 +605,7 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
         if (t?.mode === 'tache') ecrirePlanLot(d.worktree!, lot, { taches: tachesDuPlan(plan, t.index + 1) });
         else if (t?.mode === 'tout') ecrirePlanLot(d.worktree!, lot, { taches: tachesDuPlan(plan, plan.taches.length) });
         if (t?.mode === 'tache' && t.index + 1 < plan.taches.length) {
-          d.travail = { mode: 'tache', index: t.index + 1 };
+          nouveauTravail(d, { mode: 'tache', index: t.index + 1 });
           return { issue: 'suite', sortie: { ...sortie, fichiers: r.fichiers, tacheFaite: t.index + 1 }, contexte: d };
         }
         d.travail = undefined;
@@ -613,7 +636,7 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
 
   /** Échec d'une porte (ou du verrou) : retour au code avec le texte de l'erreur, ou blocage après trop de corrections. */
   function echecPorte(d: DonneesLot, motif: string, enEchec: string, texteIA: string, sortie: Record<string, unknown>): ResultatEtape {
-    d.travail = { mode: 'correction', motif, texte: texteIA };
+    nouveauTravail(d, { mode: 'correction', motif, texte: texteIA });
     d.relance = undefined;
     const max = deps.config().lots.correctionsPortes;
     if (d.correctionsPortes >= max) {
@@ -778,6 +801,7 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
   }
 
   function texteCout(d: DonneesLot, tache: Tache): string {
+    const lignesParEtape = (b: BilanAppels) => b.parEtape.map((e) => `- ${texteEtapeCout(e)}`);
     const b = deps.etat.bilanAppelsIA(prefixeMotif(d.entree.projet, d.entree.lot, tache.id));
     const nb = (x: number) => x.toLocaleString('fr-FR');
     const duree = (ms: number) => {
@@ -789,6 +813,7 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
       `- Tokens d'entrée : ${nb(b.totalEntree)} (${nb(b.entree)} nouveaux, ${nb(b.cacheCreation)} écrits en cache, ${nb(b.cacheLecture)} lus en cache)`,
       `- Tokens de sortie : ${nb(b.sortie)}`,
       `- Total : ${nb(b.totalEntree + b.sortie)} tokens`,
+      ...lignesParEtape(b),
       `- Durée des appels d'IA : ${duree(b.dureeMs)} ; durée du lot, attentes de David comprises : ${duree(Date.now() - tache.creeLe)}`,
       `- Coût indiqué par Claude Code : ${b.coutUsd === null ? 'inconnu' : `${b.coutUsd.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`} (abonnement : indicatif)`,
       '',
@@ -892,7 +917,7 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
     resetCompteurs(d);
     d.nbBesoins = 0;
     if (b.reprise === 'code' && !d.travail && !d.relance && !d.horsPlan && commentaire) {
-      d.travail = { mode: 'correction', motif: 'David demande une correction', texte: commentaire };
+      nouveauTravail(d, { mode: 'correction', motif: 'David demande une correction', texte: commentaire });
     } else if (commentaire) d.consigneDavid = commentaire;
     if (d.worktree && fs.existsSync(d.worktree) && d.arbre) {
       // Le dossier de travail est pris tel que David l'a laissé : ses changements dans les fichiers permis sont gardés.

@@ -50,7 +50,7 @@ export function finsDeLigneNeuf(chemin: string, table: Readonly<Record<string, F
 
 export type ResultatApplication =
   /** Patch appliqué au dossier de travail (rien n'est indexé ni commité). */
-  | { statut: 'applique'; patch: string; fichiers: string[]; recount: boolean }
+  | { statut: 'applique'; patch: string; fichiers: string[]; comptesCorriges: boolean }
   /** L'IA demande des fichiers : rien n'est appliqué. */
   | { statut: 'besoin'; chemins: string[] }
   /** Réponse hors format, ou fichier entier impossible : texte de correction pour l'IA. */
@@ -163,7 +163,8 @@ async function finsDepot(racine: string, chemin: string): Promise<'lf' | 'crlf'>
 /**
  * Lit la réponse de l'IA et applique le changement au dossier de travail par git apply.
  * Ordre : réponse enregistrée → format → chemins interdits → patch fabriqué et enregistré →
- * hors plan → git apply --check puis git apply (nouvel essai --recount si seuls les compteurs sont faux).
+ * hors plan → git apply --check puis git apply. Les compteurs des blocs « @@ » sont recalculés par Nestor
+ * (ecrireSections), jamais par git apply --recount.
  */
 export async function appliquerReponse(o: OptionsApplication): Promise<ResultatApplication> {
   const racine = await racineDepot(o.dossier);
@@ -236,32 +237,26 @@ export async function appliquerReponse(o: OptionsApplication): Promise<ResultatA
   const horsPlan = (chemins: string[]) => [...new Set(chemins)].filter((c) => !permis.has(c)).sort();
   if (horsPlan(touches).length) return { statut: 'hors-plan', chemins: horsPlan(touches), patch: fichierPatch };
 
+  // Les chemins tels que Git les lit, contrôlés avant toute écriture.
+  const numstat = await git(racine, ['apply', '--numstat', '-z', fichierPatch]);
+  if (numstat.code === 0) {
+    const chemins = lireNumstat(numstat.sortie);
+    const interdits = cheminsInterdits(racine, chemins);
+    if (interdits.length) return { statut: 'chemin-interdit', chemins: interdits };
+    if (horsPlan(chemins).length) return { statut: 'hors-plan', chemins: horsPlan(chemins), patch: fichierPatch };
+  }
   const erreurs: string[] = [];
-  for (const options of comptesFaux ? [[], ['--recount']] : [[]]) {
-    // Les chemins tels que Git les lit, contrôlés avant toute écriture.
-    const numstat = await git(racine, ['apply', ...options, '--numstat', '-z', fichierPatch]);
-    if (numstat.code === 0) {
-      const chemins = lireNumstat(numstat.sortie);
-      const interdits = cheminsInterdits(racine, chemins);
-      if (interdits.length) return { statut: 'chemin-interdit', chemins: interdits };
-      if (horsPlan(chemins).length) return { statut: 'hors-plan', chemins: horsPlan(chemins), patch: fichierPatch };
-    }
-    const commande = ['apply', '--whitespace=nowarn', ...options];
-    const controle = await git(racine, [...commande, '--check', fichierPatch]);
-    if (controle.code !== 0) {
-      erreurs.push(`git ${[...commande, '--check'].join(' ')} :\n${controle.erreur}`);
-      continue;
-    }
+  const commande = ['apply', '--whitespace=nowarn'];
+  const controle = await git(racine, [...commande, '--check', fichierPatch]);
+  if (controle.code !== 0) erreurs.push(`git ${[...commande, '--check'].join(' ')} :\n${controle.erreur}`);
+  else {
     const application = await git(racine, [...commande, fichierPatch]);
-    if (application.code !== 0) {
-      erreurs.push(`git ${commande.join(' ')} :\n${application.erreur}`);
-      continue;
-    }
-    return { statut: 'applique', patch: fichierPatch, fichiers: touches, recount: options.length > 0 };
+    if (application.code === 0) return { statut: 'applique', patch: fichierPatch, fichiers: touches, comptesCorriges: comptesFaux };
+    erreurs.push(`git ${commande.join(' ')} :\n${application.erreur}`);
   }
 
   const erreurGit = erreurs.join('\n\n');
   const extraction = await extractionAJour();
-  const detail = `Erreur exacte de Git${comptesFaux ? ' (les compteurs de lignes des blocs @@ étaient aussi faux)' : ''} :\n\n${erreurGit}`;
+  const detail = `Erreur exacte de Git${comptesFaux ? ' (les compteurs de lignes des blocs @@ étaient faux : recalculés par Nestor)' : ''} :\n\n${erreurGit}`;
   return { statut: 'refus-git', erreurGit, patch: fichierPatch, correction: texteCorrection('Git a refusé le patch', detail, extraction), extraction };
 }

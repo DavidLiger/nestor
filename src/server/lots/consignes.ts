@@ -50,6 +50,8 @@ export function systemeLot(i: InfosLot): string {
 export interface PaquetPlan {
   infos: InfosLot;
   carte: string;
+  /** Scripts de package.json (null : pas de package.json) : les commandes de la checklist sont contrôlées contre eux (L1-07e). */
+  scriptsNpm?: readonly string[] | null;
   origine?: { id: string; fiche: string | null };
   /** Plan précédent refusé par David, avec son commentaire. */
   refus?: { plan: PlanLot; commentaire: string };
@@ -65,6 +67,16 @@ export function consignePlan(p: PaquetPlan): string {
     parties.push(section(`Lot d'origine ${p.origine.id}`, p.origine.fiche ?? '(fiche absente)'));
   }
   parties.push(section('Carte du dépôt (fichiers suivis, taille en octets)', p.carte));
+  if (p.scriptsNpm !== undefined) {
+    parties.push(
+      section(
+        'Scripts npm du projet (package.json)',
+        p.scriptsNpm === null
+          ? 'Aucun package.json : pas de commande npm dans la checklist.'
+          : `${p.scriptsNpm.join(', ') || '(aucun)'}\nLa checklist ne cite que ces scripts (npm run <script>) et des scripts .cmd, .bat ou .ps1 présents dans la carte ou dans le plan : Nestor le contrôle.`,
+      ),
+    );
+  }
   if (p.refus) {
     parties.push(section('Plan précédent, refusé par David', planEnYaml(p.refus.plan)));
     parties.push(section('Commentaire de David sur ce plan', p.refus.commentaire || '(aucun commentaire)'));
@@ -111,6 +123,8 @@ export interface PaquetCode {
   travail: Travail;
   /** Fichiers que le patch peut toucher. */
   permis: string[];
+  /** Fichiers joints à l'extraction (L1-07e : ceux de la tâche, ou les fichiers touchés pour une correction). */
+  joints?: string[];
   extraction: string;
   besoins: string[];
   relance?: { motif: string; detail: string; reponse: string };
@@ -120,9 +134,11 @@ export interface PaquetCode {
 export function consigneCode(p: PaquetCode): string {
   const i = p.infos;
   const t = p.travail;
+  // La checklist ne sert pas à coder : les lignes KO arrivent dans le texte de correction (L1-07e).
+  const { checklist: _checklist, ...planSansChecklist } = p.plan;
   const parties = [
     `Étape code : tu écris le code du lot ${i.lot} (constitution, demande de David et format de réponse : prompt système).\n`,
-    section('Plan validé par David', planEnYaml(p.plan)),
+    section('Plan validé par David (sans la checklist)', planEnYaml(planSansChecklist)),
   ];
   if (t.mode === 'tout') parties.push(section('Travail demandé', 'Fais tout le lot : toutes les tâches du plan, en une seule réponse.'));
   else if (t.mode === 'tache') {
@@ -131,7 +147,7 @@ export function consigneCode(p: PaquetCode): string {
       section(
         'Travail demandé',
         `Fais la tâche ${t.index + 1} sur ${p.plan.taches.length} : « ${tache.titre} » (fichiers : ${tache.fichiers.join(', ')}).` +
-          (t.index > 0 ? '\nLes tâches précédentes sont déjà faites : leur code est dans l\'extraction.' : '') +
+          (t.index > 0 ? '\nLes tâches précédentes sont déjà faites ; seuls les fichiers de cette tâche sont joints (leur état actuel).' : '') +
           '\nNe fais pas les tâches suivantes.',
       ),
     );
@@ -158,6 +174,9 @@ export function consigneCode(p: PaquetCode): string {
       [
         `Fichiers que tu peux créer, modifier ou supprimer : ${p.permis.join(', ')}.`,
         p.besoins.length ? `Fichiers ajoutés en lecture à ta demande (BESOIN) : ${p.besoins.join(', ')} ; ne les modifie pas.` : '',
+        p.joints && p.permis.some((f) => !p.joints!.includes(f))
+          ? `Fichiers permis non joints à l'extraction : ${p.permis.filter((f) => !p.joints!.includes(f)).join(', ')} ; s'il te faut en lire un, réponds par BESOIN.`
+          : '',
         "Tout autre fichier est hors du plan : s'il te faut le lire, réponds par BESOIN ; ne le modifie pas.",
         'Respecte la constitution du projet.',
       ]

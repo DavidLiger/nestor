@@ -216,6 +216,7 @@ interface OptionsMachine {
   commentaire?: string;
   checklist?: string[];
   nettoyer?: boolean;
+  'par-tache'?: boolean;
 }
 
 /** Actions de la machine de lot (L1-06). */
@@ -230,7 +231,7 @@ async function actionMachine(action: string, c: ContexteLot, reste: string[], op
         const demande = opt.demande ?? (opt['demande-fichier'] ? fs.readFileSync(opt['demande-fichier'], 'utf8') : undefined);
         if (!demande?.trim()) throw new Error('--demande <texte> ou --demande-fichier <fichier> attendu');
         log(`Demande de David :\n${demande.trim().replace(/^/gm, '  > ')}`);
-        await outil.lancer(demande.trim(), opt.origine, creerForge(projetSuivi(c.projet).forge), opt.nettoyer);
+        await outil.lancer(demande.trim(), opt.origine, creerForge(projetSuivi(c.projet).forge), opt.nettoyer, opt['par-tache']);
         return true;
       }
       case 'voir':
@@ -343,6 +344,7 @@ async function principal(): Promise<boolean> {
       checklist: { type: 'string', multiple: true },
       journal: { type: 'string' },
       nettoyer: { type: 'boolean', default: false },
+      'par-tache': { type: 'boolean', default: false },
       forge: { type: 'string', default: 'github' },
     },
   });

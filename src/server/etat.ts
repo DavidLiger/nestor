@@ -37,6 +37,20 @@ export interface BilanAppels {
   /** Coût indiqué par le fournisseur (abonnement : indicatif), null si inconnu. */
   coutUsd: number | null;
   parModele: { modele: string; appels: number }[];
+  /** Par étape (fin du motif après le préfixe : plan, code, fiche…), par appel (L1-07e). */
+  parEtape: BilanEtape[];
+}
+
+export interface BilanEtape {
+  etape: string;
+  appels: number;
+  /** Tokens écrits en cache : moyenne et maximum par appel. */
+  cacheCreationMoyen: number;
+  cacheCreationMax: number;
+  /** Tokens lus en cache, moyenne par appel. */
+  cacheLectureMoyen: number;
+  /** Tokens de sortie, moyenne par appel. */
+  sortieMoyenne: number;
 }
 
 export interface Alerte {
@@ -164,11 +178,21 @@ export class Etat {
           COALESCE(SUM(duree_ms), 0) AS dureeMs, SUM(cout_usd) AS coutUsd
          FROM appels_ia WHERE substr(motif, 1, length(?)) = ?`,
       )
-      .get(prefixe, prefixe) as Omit<BilanAppels, 'totalEntree' | 'parModele'>;
+      .get(prefixe, prefixe) as Omit<BilanAppels, 'totalEntree' | 'parModele' | 'parEtape'>;
     const parModele = this.db
       .prepare(`SELECT modele, COUNT(*) AS appels FROM appels_ia WHERE substr(motif, 1, length(?)) = ? GROUP BY modele ORDER BY modele`)
       .all(prefixe, prefixe) as unknown as { modele: string; appels: number }[];
-    return { ...l, totalEntree: l.entree + l.cacheCreation + l.cacheLecture, parModele };
+    const parEtape = this.db
+      .prepare(
+        `SELECT substr(motif, length(?) + 1) AS etape, COUNT(*) AS appels,
+          CAST(ROUND(AVG(COALESCE(tokens_cache_creation, 0))) AS INTEGER) AS cacheCreationMoyen,
+          COALESCE(MAX(tokens_cache_creation), 0) AS cacheCreationMax,
+          CAST(ROUND(AVG(COALESCE(tokens_cache_lecture, 0))) AS INTEGER) AS cacheLectureMoyen,
+          CAST(ROUND(AVG(COALESCE(tokens_sortie, 0))) AS INTEGER) AS sortieMoyenne
+         FROM appels_ia WHERE substr(motif, 1, length(?)) = ? GROUP BY etape ORDER BY MIN(id)`,
+      )
+      .all(prefixe, prefixe, prefixe) as unknown as BilanEtape[];
+    return { ...l, totalEntree: l.entree + l.cacheCreation + l.cacheLecture, parModele, parEtape };
   }
 
   /** Derniers appels d'IA, du plus récent au plus ancien. */

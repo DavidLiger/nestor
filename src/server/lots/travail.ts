@@ -99,6 +99,22 @@ export async function carteDepot(dossier: string, maxEntrees = 400): Promise<str
   return (reste > 0 ? [...lignes.slice(0, maxEntrees), `… (${reste} fichier(s) de plus)`] : lignes).join('\n');
 }
 
+/** Fichiers suivis au commit du dossier de travail (contrôle des commandes de la checklist, L1-07e). */
+export async function fichiersDepot(dossier: string): Promise<string[]> {
+  const r = await gitOk(dossier, ['ls-tree', '-r', '--name-only', '-z', 'HEAD']);
+  return r.toString('utf8').split('\0').filter(Boolean);
+}
+
+/** Scripts de package.json à la racine du dossier de travail ; null sans package.json (ou illisible). */
+export function scriptsNpm(dossier: string): string[] | null {
+  try {
+    const p = JSON.parse(fs.readFileSync(path.join(dossier, 'package.json'), 'utf8')) as { scripts?: Record<string, unknown> };
+    return Object.keys(p.scripts ?? {});
+  } catch {
+    return null;
+  }
+}
+
 /** Écrit un texte (LF) en gardant les fins de ligne du fichier existant (CRLF sur une copie Windows autocrlf). */
 export function ecrireEnGardantFins(fichier: string, texteLF: string): void {
   const crlf = fs.existsSync(fichier) && finsDeLigne(fs.readFileSync(fichier)) === 'crlf';

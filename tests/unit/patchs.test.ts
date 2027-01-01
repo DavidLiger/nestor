@@ -77,7 +77,7 @@ describe('extraction et patchs', { timeout: 30_000 }, () => {
     const d = depot({ 'src/a.ts': A });
     const r = statut(await appliquer(d, ['src/a.ts'], patchA()), 'applique');
     expect(lire(d, 'src/a.ts')).toBe('un\nDEUX\ntrois\n');
-    expect(r).toMatchObject({ fichiers: ['src/a.ts'], recount: false });
+    expect(r).toMatchObject({ fichiers: ['src/a.ts'], comptesCorriges: false });
     expect(fs.readFileSync(r.patch, 'utf8')).toContain('+DEUX');
   });
 
@@ -92,18 +92,41 @@ describe('extraction et patchs', { timeout: 30_000 }, () => {
     expect(fs.existsSync(r.patch)).toBe(true);
   });
 
-  it('compteurs faux seuls : nouvel essai avec --recount, appliqué', async () => {
+  it('compteurs faux seuls : recalculés par Nestor, appliqué, patch enregistré avec les vrais compteurs', async () => {
     const d = depot({ 'src/a.ts': A });
     const r = statut(await appliquer(d, ['src/a.ts'], patchA('@@ -1,5 +1,5 @@')), 'applique');
-    expect(r.recount).toBe(true);
+    expect(r.comptesCorriges).toBe(true);
     expect(lire(d, 'src/a.ts')).toBe('un\nDEUX\ntrois\n');
+    expect(fs.readFileSync(r.patch, 'utf8')).toContain('@@ -1,3 +1,3 @@');
   });
 
-  it('compteurs faux et contexte faux : refus, les deux erreurs de Git', async () => {
+  it('compteurs faux et contexte faux : refus, erreur de Git sans --recount', async () => {
     const d = depot({ 'src/a.ts': A });
     const r = statut(await appliquer(d, ['src/a.ts'], patchA('@@ -1,5 +1,5 @@', 'deuxx')), 'refus-git');
-    expect(r.erreurGit).toContain('git apply --whitespace=nowarn --check :');
-    expect(r.erreurGit).toContain('git apply --whitespace=nowarn --recount --check :\nerror: patch failed');
+    expect(r.erreurGit).toContain('git apply --whitespace=nowarn --check :\nerror: patch failed');
+    expect(r.erreurGit).not.toContain('--recount');
+    expect(r.correction).toContain('recalculés par Nestor');
+  });
+
+  it('L1-07e : patch de plusieurs fichiers aux compteurs faux, dont un fichier déjà modifié dans le lot : appliqué', async () => {
+    // Cas des refus de L1-07a (0039-code) : git apply --recount lisait « --- a/src/b.ts » comme une ligne retirée du bloc précédent.
+    const d = depot({ 'src/a.ts': A, 'src/b.ts': 'alpha\nbeta\ngamma\n' });
+    statut(await appliquer(d, ['src/a.ts', 'src/b.ts'], patchA()), 'applique'); // tâche 1 : src/a.ts modifié, non commité
+    const reponse = [
+      M('PATCH'),
+      '--- a/src/a.ts', '+++ b/src/a.ts', '@@ -1,3 +1,6 @@', ' un', ' DEUX', '+deux bis', ' trois',
+      '--- a/src/b.ts', '+++ b/src/b.ts', '@@ -1,3 +1,5 @@', ' alpha', '-beta', '+BETA', ' gamma',
+      FIN,
+    ].join('\n');
+    const r = statut(await appliquer(d, ['src/a.ts', 'src/b.ts'], reponse), 'applique');
+    expect(r.comptesCorriges).toBe(true);
+    expect(lire(d, 'src/a.ts')).toBe('un\nDEUX\ndeux bis\ntrois\n');
+    expect(lire(d, 'src/b.ts')).toBe('alpha\nBETA\ngamma\n');
+    expect(fs.readFileSync(r.patch, 'utf8')).toContain('@@ -1,3 +1,4 @@');
+    // Le patch enregistré se réapplique tel quel (sans --recount) sur l'état d'avant.
+    g(d, 'checkout', '--', 'src/b.ts');
+    fs.writeFileSync(path.join(d, 'src/a.ts'), 'un\nDEUX\ntrois\n');
+    g(d, 'apply', '--check', r.patch);
   });
 
   it('fichier créé', async () => {

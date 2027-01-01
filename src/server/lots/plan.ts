@@ -70,8 +70,53 @@ export function lirePlan(reponse: string, motifsExclus: readonly string[] = []):
   return { ok: true, plan: r.data };
 }
 
+export interface CommandesReelles {
+  /** Scripts de package.json ; null sans package.json. */
+  scripts: readonly string[] | null;
+  /** Fichiers du dépôt (au commit) et fichiers du plan, relatifs à la racine, séparés par « / ». */
+  fichiers: readonly string[];
+}
+
+const RE_NPM = /\bnpm(?:\.cmd)?\s+(?:run(?:-script)?\s+([^\s`"'«»]+)|(test|start)\b)/g;
+const RE_SCRIPT_WINDOWS = /(?:^|[\s`"'«(])((?:\.?[\w.-]+[\\/])*[\w.-]+\.(?:cmd|bat|ps1))(?=$|[\s`"'».,;:)])/gi;
+const normaliser = (c: string) => c.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
+
+/**
+ * Contrôle déterministe des commandes de la checklist (L1-07e) : « npm run x » (et npm test / start) doit être
+ * un script de package.json ; un script .cmd, .bat ou .ps1 cité par un chemin relatif doit exister dans le dépôt
+ * ou dans le plan (nom seul : comparé aux noms des fichiers). Non contrôlés : chemins absolus, sous-commandes
+ * et options, clics. Si package.json est dans le plan, ses scripts peuvent changer : npm n'est pas contrôlé.
+ */
+export function problemesCommandes(plan: PlanLot, reelles: CommandesReelles): string[] {
+  const problemes: string[] = [];
+  const chemins = new Set(reelles.fichiers.map(normaliser));
+  const noms = new Set(reelles.fichiers.map((f) => normaliser(f).split('/').pop()!));
+  const npmLibre = fichiersDuPlan(plan).includes('package.json');
+  plan.checklist.forEach((l, i) => {
+    for (const champ of ['preparation', 'manipulation'] as const) {
+      const texte = l[champ];
+      if (!npmLibre) {
+        for (const m of texte.matchAll(RE_NPM)) {
+          const script = (m[1] ?? m[2]).replace(/[.,;:)]+$/, '');
+          if (script.startsWith('-')) continue;
+          if (reelles.scripts === null) problemes.push(`checklist, ligne ${i + 1} (${champ}) : « npm ${m[1] ? 'run ' : ''}${script} » cité, mais le projet n'a pas de package.json`);
+          else if (!reelles.scripts.includes(script)) {
+            problemes.push(`checklist, ligne ${i + 1} (${champ}) : script npm « ${script} » absent de package.json (scripts : ${reelles.scripts.join(', ') || 'aucun'})`);
+          }
+        }
+      }
+      for (const m of texte.matchAll(RE_SCRIPT_WINDOWS)) {
+        const c = normaliser(m[1]);
+        const trouve = c.includes('/') ? chemins.has(c) : noms.has(c);
+        if (!trouve) problemes.push(`checklist, ligne ${i + 1} (${champ}) : script « ${m[1]} » absent du dépôt et du plan`);
+      }
+    }
+  });
+  return [...new Set(problemes)];
+}
+
 /** Plan en YAML (pour les consignes et les preuves). */
-export const planEnYaml = (p: PlanLot): string => YAML.stringify(p, { lineWidth: 0 });
+export const planEnYaml = (p: Partial<PlanLot>): string => YAML.stringify(p, { lineWidth: 0 });
 
 /** Exemple donné à l'IA dans la consigne du plan. */
 export const EXEMPLE_PLAN = `specification:

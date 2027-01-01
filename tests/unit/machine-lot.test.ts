@@ -13,6 +13,7 @@ import { FileTaches, type Tache } from '../../src/server/moteur/file.js';
 import { Moteur } from '../../src/server/moteur/moteur.js';
 import { MARQUEUR } from '../../src/server/patchs/format.js';
 import { lireFicheLot, lirePlanMaitre, trouverLot, RUBRIQUES_FICHE } from '../../src/server/projets/formats.js';
+import { lirePlan, problemesCommandes } from '../../src/server/lots/plan.js';
 import type { DemandeFusion, Forge, OptionsDemande } from '../../src/server/projets/forge.js';
 import { lignesAttribution } from '../../src/server/projets/git-lot.js';
 import { lignesPlan } from '../../src/server/cli/lots.js';
@@ -190,7 +191,8 @@ function preparerEssai(reglages: Record<string, number> = {}, profil: Profil = P
     }
     throw new Error('la tâche ne s’arrête pas');
   };
-  const lancer = (demande = 'Ajouter la ligne trois.', lot = 'L-01') => moteur.ajouter('lot', { projet: 'essai', lot, demande });
+  const lancer = (demande = 'Ajouter la ligne trois.', lot = 'L-01', extra: { parTache?: boolean } = {}) =>
+    moteur.ajouter('lot', { projet: 'essai', lot, demande, ...extra });
   const etatModules = (dossier = worktree) => trouverLot(lirePlanMaitre(fs.readFileSync(path.join(dossier, '.nestor', 'plan.yaml'), 'utf8')), 'L-01')?.etat;
   const fermer = () => {
     file.fermer();
@@ -263,6 +265,9 @@ describe('machine de lot (faux fournisseur)', { timeout: 120_000 }, () => {
     for (const r of RUBRIQUES_FICHE) expect(fiche.rubriques[r]?.trim(), r).toBeTruthy();
     expect(fiche.rubriques['Coût']).toMatch(/Appels d'IA : 7 \(opus : 2, sonnet : 5\)/);
     expect(fiche.rubriques['Coût']).toMatch(/Total : 8\s?120 tokens/u);
+    // Coût par appel, par étape (L1-07e).
+    expect(fiche.rubriques['Coût']).toMatch(/- plan : 2 appel\(s\), par appel 10 écrits en cache \(max 10\), 1\s?000 lus en cache, 50 de sortie/u);
+    expect(fiche.rubriques['Coût']).toMatch(/- code : 4 appel\(s\), par appel 10 écrits en cache \(max 10\)/u);
     expect(fiche.rubriques['Décisions']).toBe('Aucune.');
 
     e.moteur.decider(id, true);
@@ -520,8 +525,85 @@ checklist:
     expect(t.etape).toBe('checklist');
     expect(e.ia.demandes[2].consigne).toContain('Fais la tâche 1 sur 2');
     expect(e.ia.demandes[3].consigne).toContain('Fais la tâche 2 sur 2');
-    expect(e.ia.demandes[3].consigne).toContain('3| trois'); // tâche 1 visible dans l'extraction
+    // Paquet limité (L1-07e) : la tâche 2 ne reçoit que ses fichiers ; src/a.txt (tâche 1) est signalé, lisible par BESOIN.
+    expect(e.ia.demandes[3].consigne).not.toContain('3| trois');
+    expect(e.ia.demandes[3].consigne).toContain("Fichiers permis non joints à l'extraction : src/a.txt");
+    expect(e.ia.demandes[3].consigne).toContain('### tests/a.test.txt');
+    // Plan sans checklist à l'étape code.
+    expect(e.ia.demandes[2].consigne).toContain('Plan validé par David (sans la checklist)');
+    expect(e.ia.demandes[2].consigne).not.toContain('La ligne trois est là');
     e.fermer();
+  });
+
+  const PLAN_DEUX = PLAN.replace(
+    '  - titre: Ligne trois et test\n    fichiers: [src/a.txt, tests/a.test.txt]',
+    '  - titre: Ligne trois\n    fichiers: [src/a.txt]\n  - titre: Test\n    fichiers: [tests/a.test.txt]',
+  );
+
+  it('L1-07e : --par-tache sur un petit lot, BESOIN valable pour sa tâche seulement', async () => {
+    const e = preparerEssai();
+    const id = e.lancer(undefined, undefined, { parTache: true });
+    e.ia.pousser(PLAN_DEUX);
+    await e.avancer(id);
+    e.moteur.decider(id, true);
+    e.ia.pousser('BESOIN: README.md\n', fichier('src/a.txt', 'un\ndeux\ntrois\n'), fichier('tests/a.test.txt', 'ok\n'));
+    const t = await e.avancer(id);
+    expect(t.etape).toBe('checklist');
+    const code = e.ia.demandes.slice(1).map((d) => d.consigne);
+    expect(code[0]).toContain('Fais la tâche 1 sur 2'); // sans --par-tache : tout le lot en un appel
+    expect(code[1]).toContain('### README.md : 1 ligne');
+    expect(code[2]).toContain('Fais la tâche 2 sur 2');
+    expect(code[2]).not.toContain('### README.md');
+    expect(code[2]).not.toContain('Fichiers ajoutés en lecture');
+    expect(lireDonneesLot(t).decisions).toContain('Plan v1 validé (2 tâches, une par appel, demandé au lancement)');
+    e.fermer();
+  });
+
+  it('L1-07e : correction après une porte en échec : seuls les fichiers touchés sont joints', async () => {
+    const e = preparerEssai();
+    const id = e.lancer();
+    e.ia.pousser(PLAN.replace('fichiers: [src/a.txt]\n', 'fichiers: [src/a.txt, README.md]\n').replace('fichiers: [src/a.txt, tests/a.test.txt]', 'fichiers: [src/a.txt, README.md, tests/a.test.txt]'));
+    await e.avancer(id);
+    e.moteur.decider(id, true);
+    e.ia.pousser(fichier('src/a.txt', 'un\nCASSE\n') + fichier('tests/a.test.txt', 'ok\n'), fichier('src/a.txt', 'un\ndeux\ntrois\n'));
+    const t = await e.avancer(id);
+    expect(t.etape).toBe('checklist');
+    const correction = e.ia.demandes[2].consigne;
+    expect(correction).toContain('erreur de build : CASSE trouvé');
+    expect(correction).toContain('### src/a.txt');
+    expect(correction).not.toContain('### README.md');
+    expect(correction).toContain("Fichiers permis non joints à l'extraction : README.md");
+    e.fermer();
+  });
+
+  it('L1-07e : checklist contrôlée contre les commandes réelles (scripts npm, scripts .cmd) : plan relancé', async () => {
+    const e = preparerEssai();
+    const id = e.lancer();
+    const faux = PLAN.replace('manipulation: Ouvrir src/a.txt', 'manipulation: Lancer npm run absent puis scripts\\windows\\absent.cmd');
+    e.ia.pousser(faux, PLAN);
+    const t = await e.avancer(id);
+    expect(t.etape).toBe('valider-plan');
+    expect(e.ia.demandes[0].consigne).toContain('## Scripts npm du projet (package.json)');
+    const relance = e.ia.demandes[1].consigne;
+    expect(relance).toContain('checklist, ligne 1 (manipulation) : script npm « absent » absent de package.json (scripts : aucun)');
+    expect(relance).toContain('checklist, ligne 1 (manipulation) : script « scripts\\windows\\absent.cmd » absent du dépôt et du plan');
+    e.fermer();
+  });
+
+  it('L1-07e : problemesCommandes, cas acceptés et refusés', () => {
+    const lu = lirePlan(PLAN);
+    if (!lu.ok) throw new Error(lu.problemes.join(', '));
+    const avec = (manipulation: string, fichiers = lu.plan.fichiers) => ({ ...lu.plan, fichiers, checklist: [{ preparation: 'Rien', manipulation, attendu: 'OK' }] });
+    const reelles = { scripts: ['build', 'projet', 'test'], fichiers: ['scripts/windows/essai-projet.cmd', 'package.json'] };
+    // L1-07a : script et fichier existants ; la sous-commande oubliée (« lot ») n'est pas détectée (limite connue).
+    expect(problemesCommandes(avec('`scripts\\windows\\essai-projet.cmd L1-07a lancer bac-a-sable BAS-01`, puis `npm run projet -- lot voir nestor L1-07a` et npm test.'), reelles)).toEqual([]);
+    expect(problemesCommandes(avec('essai-projet.cmd L1-07a lot annuler bac-a-sable BAS-01'), reelles)).toEqual([]); // nom seul
+    expect(problemesCommandes(avec('D:\\dev\\nestor\\outils\\hors-depot.cmd'), reelles)).toEqual([]); // chemin absolu : non contrôlé
+    expect(problemesCommandes(avec('npm run absent'), reelles)).toHaveLength(1);
+    expect(problemesCommandes(avec('npm run absent'), { ...reelles, scripts: null })[0]).toContain("pas de package.json");
+    expect(problemesCommandes(avec('npm run absent', [...lu.plan.fichiers, 'package.json']), reelles)).toEqual([]); // package.json changé par le lot
+    expect(problemesCommandes(avec('scripts/windows/neuf.cmd'), reelles)).toHaveLength(1);
+    expect(problemesCommandes(avec('scripts/windows/neuf.cmd'), { ...reelles, fichiers: [...reelles.fichiers, 'scripts/windows/neuf.cmd'] })).toEqual([]);
   });
 
   it('annulation : la tâche en attente du lot est terminée, une annulation sans attente ne change rien', async () => {

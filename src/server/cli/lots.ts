@@ -1,7 +1,8 @@
 /**
  * Lots menés par la machine de lot (L1-06), en ligne de commande (l'interface viendra en L1-07) :
- *   lot lancer <projet> <lot> (--demande <texte> | --demande-fichier <f>) [--origine <lot>] [--nettoyer]
+ *   lot lancer <projet> <lot> (--demande <texte> | --demande-fichier <f>) [--origine <lot>] [--nettoyer] [--par-tache]
  *     --nettoyer : restes d'un essai précédent (dossier de travail, branches, demande ouverte) retirés avant le lancement
+ *     --par-tache : une tâche par appel, même pour un petit lot
  *   lot voir <projet> <lot>                      état de la tâche du lot, ce qui attend David, coût
  *   lot decider <projet> <lot> oui|non [--commentaire <t>] [--checklist 1=ok --checklist 2=ko:<commentaire> …]
  *   lot suivre <projet> <lot> [--journal <f>]    suit le lot et pose les questions de David, jusqu'à la fin
@@ -13,7 +14,7 @@ import readline from 'node:readline/promises';
 import { lireConfig } from '../config.js';
 import { Etat } from '../etat.js';
 import { preparerDecision, tacheDuLot } from '../lots/decisions.js';
-import { lireDonneesLot, MACHINE_LOT, NOM_MACHINE_LOT, prefixeMotif, schemaEntreeLot, type DonneesLot, type LigneChecklist } from '../lots/machine.js';
+import { lireDonneesLot, MACHINE_LOT, NOM_MACHINE_LOT, prefixeMotif, schemaEntreeLot, texteEtapeCout, type DonneesLot, type LigneChecklist } from '../lots/machine.js';
 import type { PlanLot } from '../lots/plan.js';
 import { resumeSortie } from '../lots/vue.js';
 import type { Tache } from '../moteur/file.js';
@@ -102,7 +103,7 @@ export class OutilLots {
     return t;
   }
 
-  async lancer(demande: string, origine?: string, forge: Forge | null = null, nettoyer = false): Promise<number> {
+  async lancer(demande: string, origine?: string, forge: Forge | null = null, nettoyer = false, parTache = false): Promise<number> {
     const { o } = this;
     const r = verifierNestor(o.depot);
     if (!r.ok) throw new ErreurFormatNestor(r.problemes);
@@ -128,7 +129,7 @@ export class OutilLots {
       if (!nettoyer) throw new Error(`Restes d'un essai précédent du lot ${o.lot} : ${restes.join(', ')} (relancer avec --nettoyer, ou lot annuler)`);
       for (const etape of await annulerLot(contexte, forge)) o.log(`${heure()} Nettoyage : ${etape}`);
     }
-    const entree = schemaEntreeLot.parse({ projet: o.projet, lot: o.lot, demande, ...(origine ? { origine } : {}) });
+    const entree = schemaEntreeLot.parse({ projet: o.projet, lot: o.lot, demande, ...(origine ? { origine } : {}), ...(parTache ? { parTache } : {}) });
     const id = this.moteur.ajouter(NOM_MACHINE_LOT, entree);
     o.log(`${heure()} Lot ${o.projet}/${o.lot} lancé : tâche ${id} (« ${l.titre} », type ${l.type})`);
     if (!(await nestorRepond(o.donnees))) o.log(`${heure()} ALERTE Nestor ne répond pas : la tâche attendra son démarrage`);
@@ -152,6 +153,7 @@ export class OutilLots {
       `Coût jusqu'ici : ${b.appels} appel(s) d'IA (${b.parModele.map((m) => `${m.modele} ${m.appels}`).join(', ') || '-'}), ` +
         `${nb(b.totalEntree)} tokens d'entrée (dont ${nb(b.cacheLecture)} lus en cache), ${nb(b.sortie)} de sortie, total ${nb(b.totalEntree + b.sortie)}, ` +
         `${Math.round(b.dureeMs / 1000)} s d'IA`,
+      ...b.parEtape.map((e) => `  ${texteEtapeCout(e)}`),
     );
     return lignes;
   }

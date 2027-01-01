@@ -137,7 +137,11 @@ export function lireDiff(texte: string, premiereLigne = 1): { sections: SectionD
     for (const b of sct.blocs) {
       // Lignes vides finales : séparateur, sauf si elles font partie des comptes.
       while (b.corps.at(-1) === '' && comptes(b.corps)[0] > b.ancienCompte) b.corps.pop();
-      if (!comptesJustes(b)) comptesFaux = true;
+      if (!comptesJustes(b)) {
+        comptesFaux = true;
+        // Compteurs de l'IA faux : une ligne vide finale est un séparateur, pas du contexte.
+        while (b.corps.at(-1) === '') b.corps.pop();
+      }
     }
   }
   return { sections: sections.map(({ ancien, nouveau, entete, blocs }) => ({ ancien, nouveau, entete, blocs })), comptesFaux };
@@ -155,11 +159,21 @@ export function versCrlf(section: SectionDiff): void {
   }
 }
 
+/**
+ * En-tête « @@ » avec les compteurs réels du corps (L1-07e). Les débuts donnés par l'IA sont gardés
+ * (git apply tolère un décalage) ; le texte après le second « @@ » aussi. Remplace git apply --recount,
+ * qui lit la ligne « --- a/… » du fichier suivant comme une ligne retirée (patchs refusés de L1-07a).
+ */
+export function enteteJuste(b: BlocDiff): string {
+  const [ancien, nouveau] = comptes(b.corps);
+  return `@@ -${b.ancienDebut},${ancien} +${b.nouveauDebut},${nouveau} @@${b.entete.replace(RE_BLOC, '')}`;
+}
+
 export function ecrireSections(sections: SectionDiff[]): string {
   const lignes: string[] = [];
   for (const s of sections) {
     lignes.push(...s.entete);
-    for (const b of s.blocs) lignes.push(b.entete, ...b.corps);
+    for (const b of s.blocs) lignes.push(enteteJuste(b), ...b.corps);
   }
   return lignes.length ? lignes.join('\n') + '\n' : '';
 }
