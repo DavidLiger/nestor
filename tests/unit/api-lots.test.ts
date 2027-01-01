@@ -40,7 +40,8 @@ const FICHIERS_PROJET: Record<string, string> = {
     '  code: { fournisseur: claude-cli, modele: sonnet }',
     '',
   ].join('\n'),
-  '.nestor/modules.yaml': 'modules:\n  - id: M\n    titre: Module\n    lots:\n      - { id: L-01, titre: Premier lot, type: nouveau, etat: a-venir }\n',
+  '.nestor/modules.yaml': 'modules:\n  - id: M\n    titre: Module\n',
+  '.nestor/plan.yaml': "phases:\n  - id: '1'\n    titre: Essai\n    lots:\n      - { id: L-01, titre: Premier lot, module: M, etat: a-venir }\n",
   '.nestor/CONSTITUTION.md': '# Constitution\n\n- Projet de test.\n',
 };
 

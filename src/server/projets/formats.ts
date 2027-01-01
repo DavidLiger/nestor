@@ -1,7 +1,8 @@
 /**
  * Formats du dossier .nestor/ d'un projet (lot L1-05) :
  *   .nestor/projet.yaml      nom, capacités, profils de stack, fournisseur IA par type de tâche
- *   .nestor/modules.yaml     modules (id, titre, dépendances) et leurs lots (id, titre, type, état, origine facultative)
+ *   .nestor/modules.yaml     modules (id, titre, dépendances), sans les lots
+ *   .nestor/plan.yaml        plan maître : phases, lots, tâches (plan-maitre.ts) ; PLAN.md en est généré
  *   .nestor/CONSTITUTION.md  présence obligatoire, contenu libre
  *   .nestor/lots/<id>.md     en-tête YAML (entre deux lignes « --- ») puis les rubriques du lot (plan),
  *                            suivies, une fois le lot fait, des rubriques de sa fiche (L1-06)
@@ -14,6 +15,9 @@ import YAML from 'yaml';
 import { z } from 'zod';
 import { raisonCheminInterdit } from '../patchs/chemins.js';
 import { git } from '../patchs/git.js';
+import { changerLotDansTexte, ETATS_LOT, lotsDuPlan, schemaPlanMaitre, trouverLot, TYPES_AVEC_ORIGINE, TYPES_LOT, type ChangementLot, type LotPlan, type PlanMaitre } from './plan-maitre.js';
+
+export { ETATS_LOT, TYPES_AVEC_ORIGINE, TYPES_LOT, trouverLot };
 
 /** Identifiant de module ou de lot : sert aussi de nom de dossier et de branche (nestor/<lot>). */
 export const ID = /^[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*$/;
@@ -25,17 +29,11 @@ const cheminRelatif = z.string().superRefine((c, ctx) => {
 });
 
 export const FOURNISSEURS_IA = ['claude-cli'] as const;
-export const TYPES_LOT = ['nouveau', 'reprise', 'correctif', 'conception'] as const;
-/** à venir, en cours, à tester, en revue, bloqué, validé, livré. */
-export const ETATS_LOT = ['a-venir', 'en-cours', 'a-tester', 'en-revue', 'bloque', 'valide', 'livre'] as const;
 export const RUBRIQUES_LOT = ['Spécification', 'Plan', 'Tâches', 'Checklist fonctionnelle'] as const;
 /** Rubriques de la fiche, écrites par Nestor après le code (L1-06) : toutes, dans l'ordre, ou aucune. */
 export const RUBRIQUES_FICHE = ['Objectif', 'Ce qui a été fait', 'Décisions', 'Limites connues', 'Comment vérifier', 'Preuves', 'Liens', 'Coût'] as const;
 export type RubriqueLot = (typeof RUBRIQUES_LOT)[number];
 export type RubriqueFiche = (typeof RUBRIQUES_FICHE)[number];
-/** Types de lot pour lesquels l'origine (lot repris ou corrigé) a un sens ; obligatoire pour une reprise. */
-export const TYPES_AVEC_ORIGINE = ['reprise', 'correctif'] as const;
-
 export const schemaProjet = z
   .object({
     nom: texte,
@@ -57,10 +55,8 @@ export const schemaProjet = z
   })
   .strict();
 
-/** origine : lot repris ou corrigé (reprise, correctif), comme dans la fiche du lot. */
-const schemaLotModule = z.object({ id, titre: texte, type: z.enum(TYPES_LOT), etat: z.enum(ETATS_LOT), origine: id.optional() }).strict();
 const schemaModule = z
-  .object({ id, titre: texte, dependances: z.array(id).default([]), lots: z.array(schemaLotModule).default([]) })
+  .object({ id, titre: texte, dependances: z.array(id).default([]) })
   .strict();
 
 export const schemaModules = z
@@ -68,22 +64,11 @@ export const schemaModules = z
   .strict()
   .superRefine((m, ctx) => {
     const ids = new Set<string>();
-    const lots = new Set<string>();
     for (const [i, mod] of m.modules.entries()) {
       if (ids.has(mod.id)) ctx.addIssue({ code: 'custom', path: ['modules', i, 'id'], message: `module ${mod.id} en double` });
       ids.add(mod.id);
-      for (const [j, lot] of mod.lots.entries()) {
-        if (lots.has(lot.id)) ctx.addIssue({ code: 'custom', path: ['modules', i, 'lots', j, 'id'], message: `lot ${lot.id} en double` });
-        lots.add(lot.id);
-      }
     }
     for (const [i, mod] of m.modules.entries()) {
-      for (const [j, lot] of mod.lots.entries()) {
-        if (lot.origine === undefined) continue;
-        const ici = ['modules', i, 'lots', j, 'origine'];
-        if (!(TYPES_AVEC_ORIGINE as readonly string[]).includes(lot.type)) ctx.addIssue({ code: 'custom', path: ici, message: `origine sans objet pour un lot ${lot.type} (${TYPES_AVEC_ORIGINE.join(', ')} seulement)` });
-        else if (lot.origine === lot.id || !lots.has(lot.origine)) ctx.addIssue({ code: 'custom', path: ici, message: `origine ${lot.origine} inconnue` });
-      }
       for (const d of mod.dependances) {
         if (d === mod.id) ctx.addIssue({ code: 'custom', path: ['modules', i, 'dependances'], message: `${mod.id} dépend de lui-même` });
         else if (!ids.has(d)) ctx.addIssue({ code: 'custom', path: ['modules', i, 'dependances'], message: `dépendance inconnue : ${d}` });
@@ -131,12 +116,20 @@ export const schemaEnteteLot = z
 export type Projet = z.infer<typeof schemaProjet>;
 export type Modules = z.infer<typeof schemaModules>;
 export type EnteteLot = z.infer<typeof schemaEnteteLot>;
-export type LotModule = z.infer<typeof schemaLotModule>;
 
 export interface FicheLot {
   entete: EnteteLot;
   /** Texte de chaque rubrique (sans son titre) ; celles de la fiche seulement si elle est écrite. */
   rubriques: Record<RubriqueLot, string> & Partial<Record<RubriqueFiche, string>>;
+}
+
+/** Raison pour laquelle ce lot ne peut pas être lancé par Nestor ; undefined : il peut l'être. */
+export function raisonNonLancable(idLot: string, lot: LotPlan | undefined): string | undefined {
+  if (!lot) return `Lot ${idLot} absent de .nestor/plan.yaml : un lot hors du plan ne se lance pas`;
+  if (!ID.test(idLot)) return `Lot ${idLot} : identifiant refusé pour un dossier de travail et une branche (point interdit)`;
+  if (!lot.module) return `Lot ${idLot} sans module dans plan.yaml`;
+  if (lot.etat === 'abandonne') return `Lot ${idLot} abandonné`;
+  return undefined;
 }
 
 /** Fichier .nestor/ invalide : liste des problèmes, chacun préfixé du fichier. */
@@ -166,6 +159,7 @@ function lireYaml(texteYaml: string, fichier: string): unknown {
 }
 
 export const lireProjet = (texteYaml: string, fichier = 'projet.yaml'): Projet => valider(schemaProjet, lireYaml(texteYaml, fichier), fichier);
+export const lirePlanMaitre = (texteYaml: string, fichier = 'plan.yaml'): PlanMaitre => valider(schemaPlanMaitre, lireYaml(texteYaml, fichier), fichier);
 export const lireModules = (texteYaml: string, fichier = 'modules.yaml'): Modules => valider(schemaModules, lireYaml(texteYaml, fichier), fichier);
 
 /**
@@ -219,58 +213,22 @@ export function ecrireFicheLot(f: FicheLot): string {
   return texte;
 }
 
-/** modules.yaml avec l'état du lot changé ; le reste du texte (forme, commentaires) est gardé. */
-export function changerEtatModules(texteYaml: string, idLot: string, etat: (typeof ETATS_LOT)[number], fichier = 'modules.yaml'): string {
-  const avant = lireModules(texteYaml, fichier);
-  const doc = YAML.parseDocument(texteYaml.replace(/\r\n/g, '\n'));
-  let trouve = false;
-  avant.modules.forEach((m, i) =>
-    m.lots.forEach((l, j) => {
-      if (l.id !== idLot) return;
-      (doc.getIn(['modules', i, 'lots', j]) as YAML.YAMLMap).set('etat', etat);
-      trouve = true;
-    }),
-  );
-  if (!trouve) throw new ErreurFormatNestor([`${fichier} : lot ${idLot} absent`]);
-  const texte = doc.toString({ lineWidth: 0 });
-  if (trouverLot(lireModules(texte, fichier), idLot)?.etat !== etat) throw new ErreurFormatNestor([`${fichier} : état du lot ${idLot} non changé`]);
-  return texte;
-}
-
-/** modules.yaml avec l'origine du lot posée (reprise, correctif) ; le reste du texte est gardé. */
-export function changerOrigineModules(texteYaml: string, idLot: string, origine: string, fichier = 'modules.yaml'): string {
-  const avant = lireModules(texteYaml, fichier);
-  const doc = YAML.parseDocument(texteYaml.replace(/\r\n/g, '\n'));
-  let trouve = false;
-  avant.modules.forEach((m, i) =>
-    m.lots.forEach((l, j) => {
-      if (l.id !== idLot) return;
-      (doc.getIn(['modules', i, 'lots', j]) as YAML.YAMLMap).set('origine', origine);
-      trouve = true;
-    }),
-  );
-  if (!trouve) throw new ErreurFormatNestor([`${fichier} : lot ${idLot} absent`]);
-  const texte = doc.toString({ lineWidth: 0 });
-  if (trouverLot(lireModules(texte, fichier), idLot)?.origine !== origine) throw new ErreurFormatNestor([`${fichier} : origine du lot ${idLot} non posée`]);
+/** plan.yaml avec des champs du lot changés ; le résultat est relu avant d'être rendu. */
+export function changerLotPlan(texteYaml: string, idLot: string, champs: ChangementLot, fichier = 'plan.yaml'): string {
+  if (!trouverLot(lirePlanMaitre(texteYaml, fichier), idLot)) throw new ErreurFormatNestor([`${fichier} : lot ${idLot} absent`]);
+  const texte = changerLotDansTexte(texteYaml, idLot, champs);
+  lirePlanMaitre(texte, fichier);
   return texte;
 }
 
 export interface DossierNestor {
   projet: Projet;
   modules: Modules;
+  plan: PlanMaitre;
   lots: FicheLot[];
 }
 
 export type RapportNestor = { ok: true; nestor: DossierNestor } | { ok: false; problemes: string[] };
-
-/** Lot de modules.yaml, avec son module. */
-export function trouverLot(modules: Modules, idLot: string): (LotModule & { module: string }) | undefined {
-  for (const m of modules.modules) {
-    const l = m.lots.find((x) => x.id === idLot);
-    if (l) return { ...l, module: m.id };
-  }
-  return undefined;
-}
 
 /** Lit et contrôle le dossier .nestor/ d'un projet (sur le disque). */
 export function verifierNestor(racineProjet: string): RapportNestor {
@@ -297,9 +255,17 @@ export function verifierNestor(racineProjet: string): RapportNestor {
   if (!fs.existsSync(dossier)) return { ok: false, problemes: ['.nestor/ : absent'] };
   const tProjet = lire('projet.yaml');
   const tModules = lire('modules.yaml');
+  const tPlan = lire('plan.yaml');
   lire('CONSTITUTION.md');
   const projet = tProjet === null ? null : essayer(() => lireProjet(tProjet, '.nestor/projet.yaml'));
   const modules = tModules === null ? null : essayer(() => lireModules(tModules, '.nestor/modules.yaml'));
+  const plan = tPlan === null ? null : essayer(() => lirePlanMaitre(tPlan, '.nestor/plan.yaml'));
+  if (plan && modules) {
+    const connus = new Set(modules.modules.map((m) => m.id));
+    for (const l of lotsDuPlan(plan)) {
+      if (l.module && !connus.has(l.module)) problemes.push(`.nestor/plan.yaml : lot ${l.id} : module ${l.module} absent de modules.yaml`);
+    }
+  }
 
   const lots: FicheLot[] = [];
   const dossierLots = path.join(dossier, 'lots');
@@ -311,22 +277,22 @@ export function verifierNestor(racineProjet: string): RapportNestor {
       if (!fiche) continue;
       const e = fiche.entete;
       if (`${e.id}.md` !== nom) problemes.push(`${rel} : id ${e.id} différent du nom du fichier`);
-      if (modules) {
-        const l = trouverLot(modules, e.id);
-        if (!l) problemes.push(`${rel} : lot absent de modules.yaml`);
+      if (plan) {
+        const l = trouverLot(plan, e.id);
+        if (!l) problemes.push(`${rel} : lot absent de plan.yaml`);
         else {
           for (const cle of ['module', 'type', 'etat'] as const) {
-            if (l[cle] !== e[cle]) problemes.push(`${rel} : ${cle} « ${e[cle]} », modules.yaml dit « ${l[cle]} »`);
+            if (l[cle] !== e[cle]) problemes.push(`${rel} : ${cle} « ${e[cle]} », plan.yaml dit « ${l[cle]} »`);
           }
         }
-        if (e.origine && (e.origine === e.id || !trouverLot(modules, e.origine))) problemes.push(`${rel} : origine ${e.origine} inconnue de modules.yaml`);
-        if (l?.origine && e.origine && l.origine !== e.origine) problemes.push(`${rel} : origine « ${e.origine} », modules.yaml dit « ${l.origine} »`);
+        if (e.origine && (e.origine === e.id || !trouverLot(plan, e.origine))) problemes.push(`${rel} : origine ${e.origine} inconnue de plan.yaml`);
+        if (l?.origine && e.origine && l.origine !== e.origine) problemes.push(`${rel} : origine « ${e.origine} », plan.yaml dit « ${l.origine} »`);
       }
       lots.push(fiche);
     }
   }
-  if (problemes.length || !projet || !modules) return { ok: false, problemes };
-  return { ok: true, nestor: { projet, modules, lots } };
+  if (problemes.length || !projet || !modules || !plan) return { ok: false, problemes };
+  return { ok: true, nestor: { projet, modules, plan, lots } };
 }
 
 /** Règles Git du dossier .nestor/ : cache ignoré, preuves versionnées sauf *.sortie.log. Rend les problèmes. */

@@ -59,7 +59,7 @@ test('accueil : prochaine action, projets, attentes, événements, puis vue gard
 
   const carte = page.getByRole('button', { name: 'Projet Projet de test' });
   await expect(carte).toContainText('33');
-  await expect(carte).toContainText('3 lots · 1 validé · 0 à venir');
+  await expect(carte).toContainText('Phase 1 · 1 lot sur 3 validé');
   await expect(page.getByRole('region', { name: 'Nouveau projet' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'À faire pour moi' }).getByRole('button')).toHaveCount(2);
   await expect(page.getByRole('region', { name: "Aujourd'hui" })).toContainText('L-02 : lot bloqué');

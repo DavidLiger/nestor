@@ -14,6 +14,8 @@ export interface LotSuivi {
   titre: string;
   type: string;
   etat: string;
+  /** Phase du plan maître. */
+  phase?: string;
 }
 
 const FAITS = ['valide', 'livre'];
@@ -32,21 +34,22 @@ export const donneesDe = (t: Tache) => {
 /**
  * État réel d'un lot : celui de sa tâche tant qu'elle n'est pas finie (Nestor l'écrit dans le dossier de travail,
  * pas encore dans la copie principale) ; validé après une réussite tant que le dossier de travail existe
- * (un lot annulé n'en a plus) ; sinon celui de modules.yaml.
+ * (un lot annulé n'en a plus) ; sinon celui de plan.yaml.
  */
-export function etatLot(etatModules: string, t: Tache | undefined, dossierPresent: (dossier: string) => boolean): string {
+export function etatLot(etatPlan: string, t: Tache | undefined, dossierPresent: (dossier: string) => boolean): string {
   const d = t && donneesDe(t);
-  if (!t || !d) return etatModules;
-  if (t.etat !== 'finie') return d.etat ?? (etatModules === 'a-venir' ? 'en-cours' : etatModules);
-  if (t.issue === 'reussite' && d.worktree && dossierPresent(d.worktree)) return etatModules === 'livre' ? 'livre' : 'valide';
-  return etatModules;
+  if (!t || !d) return etatPlan;
+  if (t.etat !== 'finie') return d.etat ?? (etatPlan === 'a-venir' ? 'en-cours' : etatPlan);
+  if (t.issue === 'reussite' && d.worktree && dossierPresent(d.worktree)) return etatPlan === 'livre' ? 'livre' : 'valide';
+  return etatPlan;
 }
 
 /**
  * Phase sur 4 points, d'après les lots : aucun lot, ou aucun commencé : Conception ; tous validés : Livraison
  * (tous livrés : les 4 faites) ; lot actif à tester : Tests ; lot actif de conception : Conception ; sinon Développement.
  */
-export function phasesDe(lots: LotSuivi[], actif: LotSuivi | undefined): { nom: string; etat: EtatPhase }[] {
+export function phasesDe(tous: LotSuivi[], actif: LotSuivi | undefined): { nom: string; etat: EtatPhase }[] {
+  const lots = tous.filter((l) => l.etat !== 'abandonne');
   let courante: number;
   if (lots.length && lots.every((l) => l.etat === 'livre')) courante = PHASES.length;
   else if (lots.length && lots.every((l) => FAITS.includes(l.etat))) courante = 3;
@@ -55,7 +58,18 @@ export function phasesDe(lots: LotSuivi[], actif: LotSuivi | undefined): { nom: 
   return PHASES.map((nom, i) => ({ nom, etat: i < courante ? 'faite' : i === courante ? 'courante' : 'a-venir' }));
 }
 
-export function avancementDe(lots: LotSuivi[]) {
+/** Phase courante du plan : la première qui a un lot à faire (sinon la dernière), avec ses comptes. */
+export function phasePlanDe(lots: LotSuivi[]): { id: string; valides: number; total: number } | null {
+  const comptes = lots.filter((l) => l.etat !== 'abandonne');
+  const courant = comptes.find((l) => !FAITS.includes(l.etat)) ?? comptes.at(-1);
+  if (!courant?.phase) return null;
+  const dela = comptes.filter((l) => l.phase === courant.phase);
+  return { id: courant.phase, valides: dela.filter((l) => FAITS.includes(l.etat)).length, total: dela.length };
+}
+
+/** Les lots abandonnés ne comptent pas. */
+export function avancementDe(tous: LotSuivi[]) {
+  const lots = tous.filter((l) => l.etat !== 'abandonne');
   const valides = lots.filter((l) => FAITS.includes(l.etat)).length;
   return {
     total: lots.length,

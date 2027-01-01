@@ -61,10 +61,19 @@ describe("API de l'Accueil", { timeout: 60_000 }, () => {
       'modules:',
       '  - id: M',
       '    titre: Module de test',
+    ]);
+    ecrire('plan.yaml', [
+      'phases:',
+      "  - id: '1'",
+      '    titre: Socle',
       '    lots:',
-      '      - { id: L-01, titre: Premier lot, type: nouveau, etat: valide }',
-      '      - { id: L-02, titre: Second lot, type: nouveau, etat: a-venir }',
-      '      - { id: L-03, titre: Troisieme lot, type: nouveau, etat: a-venir }',
+      '      - { id: L-01, titre: Premier lot, module: M, etat: valide }',
+      '      - { id: L-02, titre: Second lot, module: M, etat: a-venir }',
+      "  - id: '2'",
+      '    titre: Suite',
+      '    lots:',
+      '      - { id: L-03, titre: Troisieme lot, module: M, etat: a-venir }',
+      '      - { id: L-04, titre: Lot abandonne, etat: abandonne }',
     ]);
     ecrire('CONSTITUTION.md', ['# Constitution', '', '- Projet de test.']);
     fs.writeFileSync(path.join(donnees, 'config.yaml'), `projets:\n  - id: essai\n    dossier: ${JSON.stringify(depot)}\n`);
@@ -80,6 +89,7 @@ describe("API de l'Accueil", { timeout: 60_000 }, () => {
 
     let v = await lire();
     expect(v.projets[0]).toMatchObject({ id: 'essai', nom: 'Projet de test', total: 3, valides: 1, aVenir: 0, pourcent: 33, lotActif: { id: 'L-02', mene: true } });
+    expect(v.projets[0].phasePlan).toEqual({ id: '1', valides: 1, total: 2 });
     expect(v.attentes).toHaveLength(1);
     expect(v.attentes[0]).toMatchObject({ tacheId: a, lot: 'L-02', titre: 'Second lot', nomProjet: 'Projet de test', etape: 'valider-plan' });
     expect(v.travail).toBeNull();

@@ -175,7 +175,9 @@ function Carte({ p, ouvrir }: { p: ProjetAccueil; ouvrir: Ouvrir }) {
         )}
       </span>
       <span style={{ fontSize: 12, color: GRIS }}>
-        {p.total === 0 ? 'Aucun lot prévu' : `${p.total} lot${p.total > 1 ? 's' : ''} · ${p.valides} validé${p.valides > 1 ? 's' : ''} · ${p.aVenir} à venir`}
+        {!p.phasePlan
+          ? 'Aucun lot prévu'
+          : `Phase ${p.phasePlan.id} · ${p.phasePlan.valides} lot${p.phasePlan.valides > 1 ? 's' : ''} sur ${p.phasePlan.total} validé${p.phasePlan.valides > 1 ? 's' : ''}`}
       </span>
     </>
   );

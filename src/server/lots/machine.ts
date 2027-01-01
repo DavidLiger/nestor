@@ -24,7 +24,7 @@ import type { ContexteEtape, Gestionnaire, ResultatEtape } from '../moteur/moteu
 import { appliquerReponse } from '../patchs/application.js';
 import { extraire } from '../patchs/extraction.js';
 import { git, racineDepot } from '../patchs/git.js';
-import { ecrireFicheLot, ErreurFormatNestor, ID, lireFicheLot, RUBRIQUES_FICHE, trouverLot, verifierNestor, type DossierNestor } from '../projets/formats.js';
+import { ecrireFicheLot, ErreurFormatNestor, ID, lireFicheLot, raisonNonLancable, RUBRIQUES_FICHE, trouverLot, verifierNestor, type DossierNestor } from '../projets/formats.js';
 import { creerForge, depotDuRemote, type DemandeFusion, type Forge } from '../projets/forge.js';
 import { brancheLot, commiterLot, fichiersChanges, messageCommit, ouvrirLot, pousserLot } from '../projets/git-lot.js';
 import {
@@ -47,6 +47,7 @@ import {
   diffDuLot,
   ecrireEnGardantFins,
   ecrireEtatLot,
+  ecrirePlanLot,
   estFichierNestorDuLot,
   fichiersNestorDuLot,
   restaurerTravail,
@@ -231,6 +232,9 @@ function empreinteDeclencheurs(dossier: string, declencheurs: readonly string[])
   return h.digest('hex');
 }
 
+/** Tâches du plan du lot, telles qu'écrites dans plan.yaml : les « faites » premières sont cochées. */
+const tachesDuPlan = (plan: PlanLot, faites: number) => plan.taches.map((t, i) => ({ titre: t.titre, fait: i < faites, sous_taches: [] }));
+
 export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETAPES_LOT)[number], Gestionnaire> {
   const journal = deps.journal ?? (() => {});
   const profilDe = deps.profil ?? ((id: string) => chargerProfil(id));
@@ -319,8 +323,9 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
     const depot = await racineDepot(suivi.dossier);
     const rp = verifierNestor(depot);
     if (!rp.ok) return bloquer(d, `.nestor/ du projet invalide : ${rp.problemes.join(' ; ')}`, 'preparer');
-    const l = trouverLot(rp.nestor.modules, e.lot);
-    if (!l) return bloquer(d, `Lot ${e.lot} absent de .nestor/modules.yaml`, 'preparer');
+    const l = trouverLot(rp.nestor.plan, e.lot);
+    const refus = raisonNonLancable(e.lot, l);
+    if (refus || !l) return bloquer(d, refus ?? `Lot ${e.lot} absent du plan`, 'preparer');
     if (!d.worktree && (l.etat === 'valide' || l.etat === 'livre')) return bloquer(d, `Lot ${e.lot} déjà ${l.etat}`, 'preparer');
 
     const ouvert = await ouvrirLot({ depot, donnees: deps.donnees, projet: e.projet, lot: e.lot });
@@ -328,11 +333,11 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
     d.worktree = ouvert.chemin;
     d.base = ouvert.base;
     const n = nestorDuLot(d);
-    const lw = trouverLot(n.modules, e.lot)!;
+    const lw = trouverLot(n.plan, e.lot)!;
     const fiche = n.lots.find((f) => f.entete.id === e.lot);
     const origine = e.origine ?? fiche?.entete.origine ?? lw.origine;
     if (lw.type === 'reprise' && !origine) return bloquer(d, `Lot ${e.lot} de type reprise : origine obligatoire (--origine <lot>)`, 'preparer');
-    if (origine && (origine === e.lot || !trouverLot(n.modules, origine))) return bloquer(d, `Origine ${origine} inconnue de modules.yaml`, 'preparer');
+    if (origine && (origine === e.lot || !trouverLot(n.plan, origine))) return bloquer(d, `Origine ${origine} inconnue de plan.yaml`, 'preparer');
     if (n.projet.profils.length !== 1) return bloquer(d, `Un seul profil de stack attendu (projet : ${n.projet.profils.join(', ')})`, 'preparer');
     const profil = profilDe(n.projet.profils[0]);
     const manquants = manquantsDetection(profil, d.worktree);
@@ -457,6 +462,7 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
           d.travail = petit ? { mode: 'tout' } : { mode: 'tache', index: 0 };
           d.relance = undefined;
           resetCompteurs(d);
+          ecrirePlanLot(d.worktree!, lot, { taches: tachesDuPlan(plan, 0) });
           d.decisions.push(`Plan v${d.versionsPlan} validé${dec.commentaire ? ` : ${dec.commentaire}` : ''} (${petit ? 'tout le lot en un appel' : `${plan.taches.length} tâches, une par appel`})`);
           break;
         }
@@ -573,6 +579,8 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
         d.refusSuite = 0;
         d.consigneDavid = undefined;
         const t = d.travail;
+        if (t?.mode === 'tache') ecrirePlanLot(d.worktree!, lot, { taches: tachesDuPlan(plan, t.index + 1) });
+        else if (t?.mode === 'tout') ecrirePlanLot(d.worktree!, lot, { taches: tachesDuPlan(plan, plan.taches.length) });
         if (t?.mode === 'tache' && t.index + 1 < plan.taches.length) {
           d.travail = { mode: 'tache', index: t.index + 1 };
           return { issue: 'suite', sortie: { ...sortie, fichiers: r.fichiers, tacheFaite: t.index + 1 }, contexte: d };
@@ -800,23 +808,29 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
     // Fichiers touchés par les patchs, fichiers de verrou mis à jour par Nestor, fichiers .nestor/ du lot.
     const touches = new Set([...d.touches, ...(d.verrou?.fichiers ?? [])]);
     const permis = (f: string) => touches.has(f) || estFichierNestorDuLot(lot, f);
-    if (!d.livraison.commit) {
-      const changes = await fichiersChanges(dossier);
-      const hors = changes.filter((f) => !permis(f));
-      if (hors.length) return bloquer(d, `Dérive : fichiers changés hors du lot (ni touchés par les patchs, ni preuves) : ${hors.join(', ')}`, 'livrer');
-      if (changes.length) setEtat(d, 'valide');
-      if ((await fichiersChanges(dossier)).length) {
-        const titre = trouverLot(n.modules, lot)?.titre ?? d.titre!;
-        const c = await commiterLot(dossier, (f) => messageCommit(lot, titre, f), { permis });
-        d.livraison.commit = c.commit;
-      } else {
-        // Étape relancée après un commit déjà fait (arrêt de Nestor entre le commit et la fin du passage).
-        const r = await git(dossier, ['log', '-1', '--format=%H%n%s']);
-        const [sha, sujet] = r.sortie.toString('utf8').trim().split('\n');
-        if (r.code !== 0 || !sujet?.startsWith(`${lot} : `)) return bloquer(d, 'Rien à commiter et aucun commit du lot sur la branche', 'livrer');
-        d.livraison.commit = sha;
-        d.etat = 'valide';
-      }
+    const n2 = fichiersNestorDuLot(lot);
+    const duPlan = (f: string) => f === n2.plan || f === n2.planMd;
+    let changes = await fichiersChanges(dossier);
+    const hors = changes.filter((f) => !permis(f));
+    if (hors.length) return bloquer(d, `Dérive : fichiers changés hors du lot (ni touchés par les patchs, ni preuves) : ${hors.join(', ')}`, 'livrer');
+    // Étape relancée (arrêt de Nestor) : le commit du code, voire celui du plan, peuvent déjà être faits.
+    const journalGit = await git(dossier, ['log', '-2', '--format=%H %s']);
+    const [tete, avant] = journalGit.sortie.toString('utf8').trim().split('\n').map((l) => ({ sha: l.slice(0, 40), sujet: l.slice(41) }));
+    const planCommite = tete?.sujet.startsWith(`${lot} : plan, commit `) ?? false;
+    let code = planCommite ? avant?.sha : tete?.sujet.startsWith(`${lot} : `) && changes.every(duPlan) ? tete.sha : undefined;
+    if (!code) {
+      if (!changes.length) return bloquer(d, 'Rien à commiter et aucun commit du lot sur la branche', 'livrer');
+      setEtat(d, 'valide');
+      const titre = trouverLot(n.plan, lot)?.titre ?? d.titre!;
+      code = (await commiterLot(dossier, (f) => messageCommit(lot, titre, f), { permis })).commit;
+    }
+    d.etat = 'valide';
+    d.livraison.commit = code;
+    // Second commit : le hash du commit du code écrit dans le plan (un commit ne peut pas contenir son propre hash).
+    if (!planCommite) {
+      ecrirePlanLot(dossier, lot, { commit: code.slice(0, 7) });
+      changes = await fichiersChanges(dossier);
+      if (changes.length) await commiterLot(dossier, () => `${lot} : plan, commit ${code.slice(0, 7)}\n`, { permis: duPlan });
     }
     return { issue: 'ok', contexte: d };
   });

@@ -92,7 +92,7 @@ export function routesLots(o: OptionsLots): Hono {
       if (!titres.has(projet)) {
         const suivi = suiviDe(projet);
         const n = suivi ? await lireNestor(suivi.dossier) : undefined;
-        titres.set(projet, new Map(lotsDe(n?.modules).map((l) => [l.id, l.titre])));
+        titres.set(projet, new Map(lotsDe(n?.plan).map((l) => [l.id, l.titre])));
       }
       lots.push({ projet, lot, titre: titres.get(projet)!.get(lot) ?? null, tacheId: t.id, etat: t.etat, etape: t.etape, issue: t.issue ?? null, majLe: t.majLe });
     }
@@ -108,7 +108,7 @@ export function routesLots(o: OptionsLots): Hono {
     const d = t ? lireDonneesLot(t) : undefined;
     // Le dossier de travail porte l'état du lot écrit par Nestor ; sinon la copie principale.
     const nestor = (d?.worktree && fs.existsSync(d.worktree) ? await lireNestor(d.worktree) : undefined) ?? (await lireNestor(suivi.dossier));
-    const l = lotsDe(nestor?.modules).find((x) => x.id === lot);
+    const l = lotsDe(nestor?.plan).find((x) => x.id === lot);
     if (!l && !t) return c.json({ erreur: `Lot inconnu : ${lot}.` }, 404);
     const passages = t ? o.file.passages(t.id) : [];
     let fiche: Record<string, string> | null = null;

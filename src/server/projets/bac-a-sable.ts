@@ -110,9 +110,15 @@ export const FICHIERS_BAC_A_SABLE: Record<string, string> = {
     '  - id: BAS',
     '    titre: Outil de salutation',
     '    dependances: []',
+    '',
+  ].join('\n'),
+  '.nestor/plan.yaml': [
+    'phases:',
+    "  - id: '1'",
+    '    titre: Lots',
     '    lots:',
-    '      - { id: BAS-01, titre: Commentaire de la salutation, type: reprise, etat: a-venir }',
-    '      - { id: BAS-02, titre: Lanceur Windows, type: nouveau, etat: a-venir }',
+    '      - { id: BAS-01, titre: Commentaire de la salutation, module: BAS, type: reprise, etat: a-venir }',
+    '      - { id: BAS-02, titre: Lanceur Windows, module: BAS, type: nouveau, etat: a-venir }',
     '',
   ].join('\n'),
   '.nestor/CONSTITUTION.md': [

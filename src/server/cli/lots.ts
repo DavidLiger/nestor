@@ -19,7 +19,7 @@ import { resumeSortie } from '../lots/vue.js';
 import type { Tache } from '../moteur/file.js';
 import type { EtapeAttente } from '../moteur/machine.js';
 import { creerMoteurNestor } from '../moteur/nestor.js';
-import { lireFicheLot, trouverLot, verifierNestor, ErreurFormatNestor } from '../projets/formats.js';
+import { lireFicheLot, trouverLot, raisonNonLancable, verifierNestor, ErreurFormatNestor } from '../projets/formats.js';
 import type { Forge } from '../projets/forge.js';
 import { annulerLot, etatLot } from '../projets/git-lot.js';
 import { chargerProfil, declencheursTouches, type Profil } from '../projets/profils.js';
@@ -106,12 +106,13 @@ export class OutilLots {
     const { o } = this;
     const r = verifierNestor(o.depot);
     if (!r.ok) throw new ErreurFormatNestor(r.problemes);
-    const l = trouverLot(r.nestor.modules, o.lot);
-    if (!l) throw new Error(`Lot ${o.lot} absent de .nestor/modules.yaml`);
+    const l = trouverLot(r.nestor.plan, o.lot);
+    const refus = raisonNonLancable(o.lot, l);
+    if (refus || !l) throw new Error(refus);
     if (l.etat === 'valide' || l.etat === 'livre') throw new Error(`Lot ${o.lot} déjà ${l.etat}`);
     const ficheOrigine = r.nestor.lots.find((f) => f.entete.id === o.lot)?.entete.origine ?? l.origine;
     if (l.type === 'reprise' && !origine && !ficheOrigine) throw new Error(`Lot ${o.lot} de type reprise : --origine <lot> obligatoire`);
-    if (origine && !trouverLot(r.nestor.modules, origine)) throw new Error(`Origine ${origine} absente de .nestor/modules.yaml`);
+    if (origine && !trouverLot(r.nestor.plan, origine)) throw new Error(`Origine ${origine} absente de .nestor/plan.yaml`);
     const existante = this.tache();
     if (existante && existante.etat !== 'finie') throw new Error(`Lot ${o.lot} déjà mené par la tâche ${existante.id} (${existante.etat}, étape ${existante.etape})`);
     // Restes d'un essai précédent : un nouveau lot part d'un dossier de travail neuf.

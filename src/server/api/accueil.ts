@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import { Hono } from 'hono';
 import type { Config } from '../config.js';
-import { avancementDe, donneesDe, etatLot, evenementDe, lotActif, phasesDe, type Evenement, type LotSuivi } from '../lots/accueil.js';
+import { avancementDe, donneesDe, etatLot, evenementDe, lotActif, phasePlanDe, phasesDe, type Evenement, type LotSuivi } from '../lots/accueil.js';
 import { NOM_MACHINE_LOT } from '../lots/machine.js';
 import type { FileTaches, Tache } from '../moteur/file.js';
 import { avancement, lireNestor, lotsDe } from './lecture.js';
@@ -46,9 +46,9 @@ export function routesAccueil({ file, config, maintenant = Date.now }: OptionsAc
       const nom = nestor?.projet.nom ?? p.id;
       noms.set(p.id, nom);
       const tacheDe = (lot: string) => parLot.get(`${p.id}\0${lot}`);
-      const lots: LotSuivi[] = lotsDe(nestor?.modules).map((l) => {
+      const lots: LotSuivi[] = lotsDe(nestor?.plan).map((l) => {
         titres.set(`${p.id}\0${l.id}`, l.titre);
-        return { id: l.id, titre: l.titre, type: l.type, etat: etatLot(l.etat, tacheDe(l.id), (d) => fs.existsSync(d)) };
+        return { id: l.id, titre: l.titre, type: l.type, phase: l.phase, etat: etatLot(l.etat, tacheDe(l.id), (d) => fs.existsSync(d)) };
       });
       const actif = lotActif(lots, tacheDe);
       const t = actif && tacheDe(actif.id);
@@ -57,6 +57,7 @@ export function routesAccueil({ file, config, maintenant = Date.now }: OptionsAc
         nom,
         phases: phasesDe(lots, actif),
         ...avancementDe(lots),
+        phasePlan: phasePlanDe(lots),
         lotActif: actif
           ? { id: actif.id, titre: actif.titre, etat: actif.etat, tache: t && t.etat !== 'finie' ? { etat: t.etat, etape: t.etape, ...avancement(t) } : null, mene: !!t }
           : null,

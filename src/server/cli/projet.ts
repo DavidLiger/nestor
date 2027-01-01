@@ -3,7 +3,7 @@
  *   projet.js bac-a-sable [--dossier <d>] [--depot <propriétaire/nom>]
  *   projet.js ajouter <projet> --dossier <racine du dépôt> [--forge github]   projet suivi ajouté à config.yaml
  *   projet.js reconnaitre <projet>
- *   projet.js lot rattacher <projet> <lot> <origine>   origine d'une reprise (ou d'un correctif) dans modules.yaml et sa fiche,
+ *   projet.js lot rattacher <projet> <lot> <origine>   origine d'une reprise (ou d'un correctif) dans plan.yaml et sa fiche,
  *                                                      sur la copie principale (à commiter ensuite)
  *   projet.js lot ouvrir|commit|pousser|mr|etat|annuler <projet> <lot>   (annuler : termine aussi la tâche du lot en attente)
  *   projet.js lot commande <projet> <lot> <installation|build|tests|tests-cibles|lancement> [fichiers…]
@@ -25,6 +25,7 @@ import { extraire } from '../patchs/extraction.js';
 import { MARQUEUR } from '../patchs/format.js';
 import { racineDepot } from '../patchs/git.js';
 import { creerBacASable } from '../projets/bac-a-sable.js';
+import { lotsDuPlan } from '../projets/plan-maitre.js';
 import { controlerIgnores, ErreurFormatNestor, ID, TYPES_AVEC_ORIGINE, trouverLot, verifierNestor, type DossierNestor } from '../projets/formats.js';
 import { creerForge } from '../projets/forge.js';
 import {
@@ -96,8 +97,8 @@ async function reconnaitre(id: string): Promise<boolean> {
     return false;
   }
   const n = r.nestor;
-  const lots = n.modules.modules.flatMap((m) => m.lots.map((l) => `${l.id} [${l.type}, ${l.etat}${l.origine ? `, origine ${l.origine}` : ''}]`));
-  log(`  .nestor/ valide : « ${n.projet.nom} », profils ${n.projet.profils.join(', ')}, ${n.modules.modules.length} module(s), lots ${lots.join(', ')}, ${n.lots.length} fiche(s)`);
+  const lots = lotsDuPlan(n.plan);
+  log(`  .nestor/ valide : « ${n.projet.nom} », profils ${n.projet.profils.join(', ')}, ${n.modules.modules.length} module(s), plan : ${n.plan.phases.length} phase(s), ${lots.length} lot(s) dont ${lots.filter((l) => l.etat === 'valide' || l.etat === 'livre').length} validé(s), ${n.lots.length} fiche(s)`);
   log(`  IA : ${Object.entries(n.projet.ia).map(([t, a]) => `${t} → ${a.fournisseur}/${a.modele}`).join(', ')}`);
   const ignores = await controlerIgnores(dossier);
   for (const pb of ignores) log(`  PROBLEME ${pb}`);
@@ -144,13 +145,13 @@ async function ajouter(id: string, dossier: string | undefined, forge: string): 
 function rattacher(c: ContexteLot, origine: string | undefined): boolean {
   if (!origine || !ID.test(origine)) throw new Error('usage : lot rattacher <projet> <lot> <origine>');
   const n = nestorValide(c.depot);
-  const l = trouverLot(n.modules, c.lot);
-  if (!l) throw new Error(`Lot ${c.lot} absent de .nestor/modules.yaml`);
+  const l = trouverLot(n.plan, c.lot);
+  if (!l) throw new Error(`Lot ${c.lot} absent de .nestor/plan.yaml`);
   if (!(TYPES_AVEC_ORIGINE as readonly string[]).includes(l.type)) throw new Error(`Lot ${c.lot} de type ${l.type} : origine réservée aux types ${TYPES_AVEC_ORIGINE.join(', ')}`);
-  if (!trouverLot(n.modules, origine) || origine === c.lot) throw new Error(`Origine ${origine} absente de .nestor/modules.yaml`);
+  if (!trouverLot(n.plan, origine) || origine === c.lot) throw new Error(`Origine ${origine} absente de .nestor/plan.yaml`);
   ecrireOrigineLot(c.depot, c.lot, origine);
   const fiche = nestorValide(c.depot).lots.find((f) => f.entete.id === c.lot);
-  log(`${c.lot} : origine ${origine} écrite dans .nestor/modules.yaml${fiche ? ` et .nestor/lots/${c.lot}.md` : ''} (${c.depot})`);
+  log(`${c.lot} : origine ${origine} écrite dans .nestor/plan.yaml${fiche ? ` et .nestor/lots/${c.lot}.md` : ''} (${c.depot})`);
   return true;
 }
 
@@ -257,7 +258,7 @@ async function actionLot(action: string, c: ContexteLot, suivi: ProjetSuivi, res
   const forge = creerForge(suivi.forge);
   switch (action) {
     case 'ouvrir': {
-      if (!trouverLot(nestorValide(c.depot).modules, c.lot)) throw new Error(`Lot ${c.lot} absent de .nestor/modules.yaml`);
+      if (!trouverLot(nestorValide(c.depot).plan, c.lot)) throw new Error(`Lot ${c.lot} absent de .nestor/plan.yaml`);
       const o = await ouvrirLot(c);
       log(`${c.lot} : dossier de travail ${o.cree ? 'créé' : 'déjà ouvert'} ${o.chemin}, branche ${o.branche} depuis ${o.base}`);
       return true;
@@ -269,8 +270,8 @@ async function actionLot(action: string, c: ContexteLot, suivi: ProjetSuivi, res
       return essaiFichier(c, reste[0]);
     case 'commit': {
       const dossier = await dossierDuLot(c);
-      const lot = trouverLot(nestorValide(dossier).modules, c.lot);
-      if (!lot) throw new Error(`Lot ${c.lot} absent de .nestor/modules.yaml`);
+      const lot = trouverLot(nestorValide(dossier).plan, c.lot);
+      if (!lot) throw new Error(`Lot ${c.lot} absent de .nestor/plan.yaml`);
       const r = await commiterLot(dossier, (fichiers) => messageCommit(c.lot, lot.titre, fichiers));
       log(`${c.lot} : commit ${r.commit.slice(0, 7)}, ${r.fichiers.length} fichier(s) : ${r.fichiers.join(', ')}`);
       log(`  message :\n${r.message.replace(/^/gm, '  > ')}`);
@@ -290,8 +291,8 @@ async function actionLot(action: string, c: ContexteLot, suivi: ProjetSuivi, res
         log(`${c.lot} : demande déjà ouverte #${existante.numero} ${existante.url}`);
         return true;
       }
-      const lot = trouverLot(nestorValide(dossier).modules, c.lot);
-      if (!lot) throw new Error(`Lot ${c.lot} absent de .nestor/modules.yaml`);
+      const lot = trouverLot(nestorValide(dossier).plan, c.lot);
+      if (!lot) throw new Error(`Lot ${c.lot} absent de .nestor/plan.yaml`);
       const base = await branchePrincipale(c.depot);
       const d = await forge.creerDemande({
         depot: dossier,

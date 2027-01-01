@@ -1,0 +1,446 @@
+# Plan maître de Nestor (M14). États et commits écrits par Nestor, jamais à la main ; PLAN.md en est généré.
+phases:
+  - id: "1"
+    titre: Socle
+    objectif: "Socle : serveur, IA, patchs, moteur, Git, premier lot de bout en bout, plan maître et supervision, interface v1"
+    lots:
+      - id: L1-01
+        titre: Dépôt, serveur et web app
+        type: nouveau
+        mene: conversation
+        etat: valide
+        contenu: Dépôt, serveur Node + page, lancement à l'ouverture de session, Tailscale HTTPS, connexion, web app sur le téléphone
+        preuve: Page en 4G, injoignable hors Tailscale
+      - id: L1-02
+        titre: Fournisseur claude-cli
+        type: nouveau
+        mene: conversation
+        etat: valide
+        contenu: Fournisseur `claude-cli` sans outil, sortie JSON, tokens, surcoût mesuré
+        preuve: Appel réel, aucun fichier lu
+      - id: L1-03
+        titre: Extraction et patchs
+        type: nouveau
+        mene: conversation
+        etat: valide
+        contenu: Extraction, format de réponse, `git apply`, refus de Git renvoyé, hors plan, fins de ligne
+        preuve: Tests des 6 cas
+      - id: L1-04
+        titre: Moteur et commandes
+        type: nouveau
+        mene: conversation
+        etat: valide
+        contenu: Moteur (file, machines en données, reprise), exécuteur de commandes déclarées
+        preuve: Redémarrage en pleine file
+      - id: L1-05
+        titre: Formats .nestor et Git du lot
+        type: nouveau
+        mene: conversation
+        etat: valide
+        commit: 4eb793b
+        contenu: Formats minimaux `.nestor/`, profil TypeScript, Git du lot (worktree, commit, push, MR, retour arrière)
+        preuve: MR créée puis annulée
+      - id: L1-06
+        titre: Machine de lot
+        type: nouveau
+        mene: conversation
+        etat: valide
+        commit: b50eb63
+        contenu: Machine de lot complète (plan → patch → P0 / P1 → checklist → fiche → commit → push → MR), CLI `lot`
+        preuve: "Lot réel BAS-02, MR #2"
+      - id: L1-06.1
+        titre: Dépôt nestor et instance d’essai
+        type: nouveau
+        mene: conversation
+        etat: valide
+        commit: 7b96bd4
+        contenu: Dépôt `nestor` reconnu comme projet ; instance d'essai (4319, données d'essai, Tailscale 8443) ; garde-fou données réelles ; verrou des dépendances dans le profil ; `mettre-a-jour-nestor.cmd` ; mesure du cache et paquet rangé ; BAS-01 rattaché
+        preuve: Dépôt reconnu ; essai sur le téléphone, base réelle inchangée ; verrou commité (vrai npm) ; mise à jour réelle et échec simulé ; relevé du cache
+      - id: L1-07a
+        titre: Squelette de l'interface
+        module: INTERFACE
+        type: nouveau
+        mene: nestor
+        etat: valide
+        commit: e9954fe
+        contenu: "API des lots et attentes (lecture), SSE ; squelette de l'interface de la maquette : barre du haut (projet, recherche inactive, état de Nestor, « À faire »), barre d'onglets (onglets non construits grisés), colonne de widgets, mise en page PC et téléphone, mascotte ; `essai-projet.cmd` (projet et lot dans l'instance d'essai)"
+        ecrans: tous (cadre, page `Accueil` v`1797592619-45e4`)
+        preuve: "Checklist 7/7 sur l'instance d'essai, PC puis téléphone (ligne 6 : défaut connu, voir écarts)"
+      - id: L1-07b1
+        titre: Lot en cours et décisions
+        module: INTERFACE
+        type: nouveau
+        mene: conversation
+        etat: valide
+        commit: c0bfb0c
+        contenu: Correctifs de L1-07a (annulation qui termine la tâche en attente, arguments entre guillemets de `essai-projet.cmd`, nouvelle version de la web app prise sans effacer les données du site) ; API des lots et des décisions (valider / commenter un plan, checklist OK / KO avec commentaire, hors plan, valider le lot, débloquer, annuler) ; écran « Lot en cours » (frise, à toi de jouer, contrôles, ce qui s'est passé, décision)
+        ecrans: Lot en cours (`Main` v`1797592619-45e4`)
+        preuve: "BAS-01 mené dans l'instance d'essai depuis le PC (MR #3) puis le téléphone (MR #4, fusionnée) ; tests ciblés 25 / 25"
+      - id: L1-07b2
+        titre: Accueil
+        module: INTERFACE
+        type: nouveau
+        mene: conversation
+        etat: valide
+        commit: 7970be0
+        contenu: "Accueil : bandeau et prochaine action, cartes des projets, « Aujourd'hui », widgets « À faire pour moi », « Je travaille sur », « Cohérence du plan » (état vide jusqu'à L1-07c) ; correctif : une nouvelle version de la web app garde l'onglet et n'interrompt pas une saisie ; `ia.plan` en `sonnet` ; test e2e `accueil.spec.ts` lancé. **Lot test de la règle 11**"
+        ecrans: Accueil (`Accueil`)
+        preuve: Accueil à jour en direct pendant BAS-03 (bac à sable), PC puis téléphone ; e2e OK
+      - id: L1-07c1
+        titre: Plan maître
+        module: PLAN
+        type: nouveau
+        mene: conversation
+        etat: a-venir
+        contenu: "Plan maître (M14) : format `plan.yaml` (phases, lots, tâches, sous-tâches), `PLAN.md` généré ; import de ce document et de `MAQUETTE.md` (tient lieu d'`ecrans.yaml`) ; lots sortis de `modules.yaml` (dépôts `nestor` et bac à sable) ; états et commits écrits par Nestor dans le plan ; CLI `plan` ; phase et avancement de l'Accueil lus dans le plan ; correctif : `relancer-nestor.cmd` fiable"
+        ecrans: Accueil (cartes)
+        preuve: Plan de Nestor importé et identique à ce document (lots, états, commits) ; lot du bac à sable dont l'état et le commit s'écrivent dans son plan ; relance réussie à la clôture
+      - id: L1-07e
+        titre: Robustesse des lots
+        module: LOTS
+        type: nouveau
+        mene: conversation
+        etat: a-venir
+        contenu: "Robustesse des lots menés par Nestor (constats de L1-07a) : patch d'un fichier déjà modifié dans le lot (refus de Git), paquet limité aux fichiers de la tâche, écritures en cache par appel mesurées et réduites, checklist contrôlée contre les commandes réelles"
+        preuve: "Lot du bac à sable qui modifie un fichier déjà touché par une tâche précédente : aucun patch refusé ; coût par appel relevé et comparé à L1-07a ; même petit lot du bac à sable mené par Nestor et en conversation, % de forfait relevé avant et après chacun"
+      - id: L1-07c2
+        titre: Supervision
+        module: PLAN
+        type: nouveau
+        mene: conversation
+        etat: a-venir
+        contenu: "Supervision (M14) : étape après chaque lot (contrôles déterministes, appel de cohérence, mises à jour du plan proposées, acceptées ou refusées) ; registre des écarts ; « Préparer un relais » ; en ligne de commande ; étape Supervision dans la frise de « Lot en cours » et dernier contrôle dans « Cohérence du plan »"
+        ecrans: Lot en cours (frise), Accueil (widget)
+        preuve: Écart planté détecté sur un lot du bac à sable ; plan mis à jour après validation
+      - id: L1-07d
+        titre: Onglet Plan et fiche de lot
+        module: INTERFACE
+        type: nouveau
+        mene: conversation
+        etat: a-venir
+        contenu: Onglet Plan (phases, lots, tâches ; Nouvelle demande ajoutée au plan ; panneau Supervision), bloc « Une demande ? » de l'Accueil et fiche de lot (liens dont l'adresse de la MR, patch en vue diff, Reprendre) ; saisie gardée au changement d'onglet ; nom du bandeau lu dans `config.yaml`
+        ecrans: Plan, Fiche, Accueil
+        preuve: Un lot du bac à sable piloté de bout en bout depuis l'interface
+  - id: "2"
+    titre: IA locale
+    objectif: "IA locale : fournisseur local, verrou GPU, banc d'essai"
+    lots:
+      - id: L2-01
+        titre: Tout modèle, local ou propriétaire
+        type: nouveau
+        mene: conversation
+        etat: a-venir
+        contenu: "Tout modèle, local ou propriétaire : fournisseur API compatible OpenAI (serveur local ou distant), autant de fournisseurs déclarés que voulu ; un modèle dont l'API n'est pas compatible reçoit son adaptateur (ajouté ici au besoin) ; dans la config de Nestor : adresse du serveur, référence de la clé (clé dans le coffre de Windows, jamais dans un fichier versionné), contexte effectif ; fournisseur et modèle choisis par projet et par type de tâche dans `projet.yaml` ; `llama-server` lancé par commande déclarée ; Qwen4-35B-A3B en Q4_K_M sur D:"
+        preuve: Appel réel à un modèle local et à un modèle propriétaire par API, tokens comptés, même format de réponse que Claude ; changement de fournisseur d'un projet par `projet.yaml` seul ; clé absente des logs et des preuves
+      - id: L2-02
+        titre: Verrou GPU
+        type: nouveau
+        mene: nestor
+        etat: a-venir
+        contenu: "Verrou GPU : appel local et commandes « GPU » jamais en même temps ; mémoire vidéo libre lue par `nvidia-smi`, attente signalée"
+        ecrans: widget « Je travaille sur »
+        preuve: Deux tâches GPU sérialisées ; attente affichée
+      - id: L2-03
+        titre: Banc d'essai
+        type: nouveau
+        mene: nestor
+        etat: a-venir
+        contenu: "Banc d'essai : même lot mené par deux fournisseurs dans deux espaces isolés ; tableau comparatif (portes, essais, patchs refusés, durée, tokens/s, mémoire) dans les preuves"
+        ecrans: à maquetter d'abord
+        preuve: Comparaison sur 2 lots du bac à sable
+      - id: L2-04
+        titre: Mesures et choix par tâche
+        type: nouveau
+        mene: supervision
+        etat: a-venir
+        contenu: Mesures Q4 / IQ3 et décision par type de tâche (réglage `projet.yaml`), consignée dans l'architecture
+        preuve: Décision écrite, chiffres à l'appui
+  - id: "3"
+    titre: Suivi et qualité
+    objectif: "Suivi et qualité : toutes les portes, documentation, architecture, documents, recherche, nuit, notifications"
+    lots:
+      - id: L3-01
+        titre: Formats complets de .nestor
+        type: nouveau
+        etat: a-venir
+        contenu: "Formats complets de `.nestor/` (M1) : `SUIVI.md`, `docs/<module>.md`, `environnements.yaml`, `ecrans.yaml` (résumé texte des écrans, version validée, lots liés), `skills.lock.yaml`, `archive/` ; contrôles zod"
+        preuve: Projet complet reconnu
+      - id: L3-02
+        titre: "Porte P4 : sécurité"
+        type: nouveau
+        etat: a-venir
+        contenu: Porte P4 (secrets, audit des dépendances, analyse statique, déclarés par le profil) avant tout code exécuté ; commandes en environnement réduit (aucun jeton ni clé)
+        ecrans: Lot en cours (Contrôles)
+        preuve: Secret planté bloqué ; jeton absent de l'environnement
+      - id: L3-03
+        titre: Portes P3 et P5
+        type: nouveau
+        etat: a-venir
+        contenu: Porte P3 (revue de sécurité par l'IA, fichier de menaces) et P5 (simplification acceptée seulement si les portes restent vertes)
+        ecrans: Lot en cours
+        preuve: Faille plantée signalée ; simplification annulée si elle casse
+      - id: L3-04
+        titre: Porte P2 automatique
+        type: nouveau
+        etat: a-venir
+        contenu: "Porte P2 automatique : pilotes ligne de commande et web (Playwright) ; instantané texte → test écrit par l'IA, rejoué sans IA ; enregistrement d'un parcours par David"
+        ecrans: Lot en cours (tests)
+        preuve: Test écrit puis rejoué sans IA sur le bac à sable
+      - id: L3-05
+        titre: "Porte P6 : fiche et documentation"
+        type: nouveau
+        etat: a-venir
+        contenu: "Porte P6 : fiche complète, documentation de module avec diagrammes Mermaid, `SUIVI.md` écrit par l'IA et contrôlé ; widget « Documents mis à jour » de « Lot en cours »"
+        ecrans: Fiche, Lot en cours
+        preuve: Fiche incomplète bloquée
+      - id: L3-06
+        titre: Carte du dépôt
+        type: nouveau
+        etat: a-venir
+        contenu: "Carte du dépôt (commande du profil, JSON commun ; TypeScript : API du compilateur + dependency-cruiser) ; diagrammes mesurés"
+        preuve: Carte du dépôt `nestor` produite
+      - id: L3-07
+        titre: Onglet Architecture
+        type: nouveau
+        etat: a-venir
+        contenu: "Onglet Architecture : graphe React Flow + ELK depuis `modules.yaml`, avancement par module, clic module ou flèche, « Expliquer »"
+        ecrans: Architecture
+        preuve: Clic sur un module affiche rôle, lots, liens
+      - id: L3-08
+        titre: Onglet Documents
+        type: nouveau
+        etat: a-venir
+        contenu: "Onglet Documents : arborescence de `.nestor/`, lecture Markdown et Mermaid, versions par lot, « Lot de conception »"
+        ecrans: Documents
+        preuve: Version d'un document au moment d'un lot affichée
+      - id: L3-09
+        titre: Recherche globale
+        type: nouveau
+        etat: a-venir
+        contenu: "Recherche globale (index SQLite plein texte : lots, fiches, décisions, documents, commits)"
+        ecrans: barre du haut
+        preuve: Une décision retrouvée par mot-clé
+      - id: L3-10
+        titre: Avant / après en image
+        type: nouveau
+        etat: a-venir
+        contenu: Avant / après en image pour un lot qui touche un écran ou un document produit
+        ecrans: Lot en cours
+        preuve: Captures avant / après d'un lot web
+      - id: L3-11
+        titre: Dérive et budget
+        type: nouveau
+        etat: a-venir
+        contenu: "Dérive et budget (M7) : contrôles de taille, budget tokens et durée par lot (durées estimées affichées à l'Accueil), découpage d'un plan trop gros, widget du forfait avec alertes 75 / 90 %"
+        ecrans: Accueil, Lot en cours
+        preuve: Lot trop gros découpé ; alerte affichée
+      - id: L3-12
+        titre: Tâches de nuit
+        type: nouveau
+        etat: a-venir
+        contenu: Tâches de nuit (suites complètes, audits), widget « Cette nuit », plans validés d'avance exécutés la nuit
+        ecrans: Accueil
+        preuve: Échec de nuit visible le matin avec lot correctif proposé
+      - id: L3-13
+        titre: Notifications
+        type: nouveau
+        etat: a-venir
+        contenu: Notifications Web Push (par projet et par type, regroupées)
+        preuve: Notification reçue sur le téléphone
+      - id: L3-14
+        titre: Annulation et lots groupés
+        type: nouveau
+        etat: a-venir
+        contenu: "Lots : annuler un lot validé (revert, lots dépendants signalés), lots de conception, petites demandes groupées"
+        ecrans: Fiche, Lots
+        preuve: Annulation d'un lot ancien du bac à sable
+  - id: "4"
+    titre: Skills et conception
+    objectif: "Skills et conception (Conception : Cadrage, Skills, Plan)"
+    lots:
+      - id: L4-01
+        titre: Collecte des skills
+        type: nouveau
+        etat: a-venir
+        contenu: Étude de l'existant (principe 12) ; adaptateurs de collecte des 4 sources ; tâche de fond reprise après redémarrage
+        preuve: Rapport d'étude ; candidats collectés
+      - id: L4-02
+        titre: Préfiltre et audit des skills
+        type: nouveau
+        etat: a-venir
+        contenu: Préfiltre (audit de la source, fraîcheur, 30 meilleurs par catégorie) et audit statique sans IA
+        preuve: Skill piégé écarté
+      - id: L4-03
+        titre: Notation des skills
+        type: nouveau
+        etat: a-venir
+        contenu: Notation IA sur 10 (grille §8), shortlist ≥ 7, validation, gel (copie, hash, `skills.lock.yaml`)
+        ecrans: Conception (Skills)
+        preuve: Shortlist validée, copie figée
+      - id: L4-04
+        titre: Sélection et injection des skills
+        type: nouveau
+        etat: a-venir
+        contenu: Sélection par projet (socle + spécifiques, sans plafond), contrôle de conflits, injection en entier par étape, alerte si le contexte effectif est dépassé
+        preuve: Skill présent en entier dans le paquet
+      - id: L4-05
+        titre: "Onglet Conception : cadrage et skills"
+        type: nouveau
+        etat: a-venir
+        contenu: Onglet Conception (frise des 4 étapes), étapes Cadrage (description, documents générés et validés un par un) et Skills (oui / non, relance avec remarques) ; carte « Nouveau projet » de l'accueil
+        ecrans: Conception, Accueil
+        preuve: Projet neuf créé depuis l'interface jusqu'aux skills
+      - id: L4-06
+        titre: Étape Plan et projet existant
+        type: nouveau
+        etat: a-venir
+        contenu: Étape Plan (brouillon, puis validation versée dans `plan.yaml`) et démarrage d'un projet existant (cartographie, `BESOIN:`, mode lecture en option)
+        ecrans: Conception
+        preuve: Projet existant cartographié
+  - id: "5"
+    titre: Prototypage et design
+    objectif: Prototypage et design (Conception, étape Écrans et maquettes ; P7)
+    lots:
+      - id: L5-01
+        titre: Étude de l'existant design
+        type: nouveau
+        etat: a-venir
+        contenu: Étude de l'existant (Open Design, Frameground, Nimbalyst, Style Dictionary) et décision
+        preuve: Rapport d'étude validé
+      - id: L5-02
+        titre: Écrans et système de design
+        type: nouveau
+        etat: a-venir
+        contenu: "`ecrans.yaml`, parcours en graphe, système de design (pistes, choix de David), converti au format de la stack"
+        ecrans: Conception (Écrans)
+        preuve: Système de design validé
+      - id: L5-03
+        titre: Maquettes par écran
+        type: nouveau
+        etat: a-venir
+        contenu: Maquettes HTML par écran, fil de fer et haute fidélité, versions, commentaires et retouches
+        ecrans: Conception (Écrans)
+        preuve: Écran passé de brouillon à validé
+      - id: L5-04
+        titre: Prototype et export
+        type: nouveau
+        etat: a-venir
+        contenu: Prototype cliquable et export pour revue (HTML autonome, PDF)
+        ecrans: Conception (Écrans)
+        preuve: Export ouvert hors de Nestor
+      - id: L5-05
+        titre: Règle stricte des lots d'écran
+        type: nouveau
+        etat: a-venir
+        contenu: Règle stricte (lot d'écran bloqué sans maquette validée ou d'après une version périmée), maquette dans le paquet, traçabilité écran ↔ lots et état de développement par écran (aussi sur les cartes de l'Accueil), P7 (jetons de design + comparaison visuelle), reprises proposées si une maquette change
+        ecrans: Lot en cours
+        preuve: Lot d'écran bloqué puis débloqué
+      - id: L5-06
+        titre: Maquettes des projets A et B
+        type: nouveau
+        etat: a-venir
+        contenu: Maquettes validées des projets A (jeu) et B (décors)
+        ecrans: Conception (Écrans)
+        preuve: Écrans validés des deux projets
+  - id: "6"
+    titre: Preuve de généricité
+    objectif: "Preuve de généricité : projets A et B"
+    lots:
+      - id: L6-01
+        titre: Profil Python et Blender
+        type: nouveau
+        etat: a-venir
+        contenu: Profil Python + Blender 5.2 et pilote « application hôte scriptable » (mode script, vérification de scène, image comparée)
+        preuve: Test sans interface rejoué sur le projet B
+      - id: L6-02
+        titre: Web mobile et canvas
+        type: nouveau
+        etat: a-venir
+        contenu: Pilote web en émulation mobile et accès de test au canvas (Phaser)
+        preuve: Test du jeu rejoué sans IA
+      - id: L6-03
+        titre: Checklist sur appareil
+        type: nouveau
+        etat: a-venir
+        contenu: Checklist sur appareil physique, cochable au téléphone
+        preuve: Test du jeu sur Android et iPhone
+      - id: L6-04
+        titre: Revue de généricité
+        type: nouveau
+        etat: a-venir
+        contenu: "Revue de généricité : projets A et B menés sans changer le cœur"
+        preuve: Aucun code propre à A ou B dans le cœur
+  - id: "7"
+    titre: Livraison
+    objectif: Livraison (onglet Livraison, releases, déploiement)
+    lots:
+      - id: L7-01
+        titre: Pipeline de livraison
+        type: nouveau
+        etat: a-venir
+        contenu: Modes de livraison, `pipeline.yaml`, onglet Livraison (étapes, réglage de l'étape choisie)
+        ecrans: Livraison
+        preuve: Pipeline réglé depuis l'interface
+      - id: L7-02
+        titre: Adaptateurs de livraison
+        type: nouveau
+        etat: a-venir
+        contenu: "Contrat d'adaptateur ; adaptateurs v1 : Commande, Manuel, Gestion de version"
+        ecrans: Livraison
+        preuve: Étapes exécutées avec contrôles avant / après
+      - id: L7-03
+        titre: Page Release
+        type: nouveau
+        etat: a-venir
+        contenu: Consignes de mise en prod accumulées par lot ; page Release (lots, données, étapes manuelles, contrôles, rétrospective)
+        ecrans: à maquetter d'abord
+        preuve: Release préparée à partir de 3 lots
+      - id: L7-04
+        titre: Déploiement sans IA
+        type: nouveau
+        etat: a-venir
+        contenu: Moteur de déploiement sans IA (« Livrer », pauses manuelles, arrêt, retour arrière des étapes sûres, analyse des logs masqués, coffre de Windows)
+        ecrans: Livraison, Accueil
+        preuve: Échec simulé arrêté et analysé
+      - id: L7-05
+        titre: Évolution des données
+        type: nouveau
+        etat: a-venir
+        contenu: Évolution des données (unités versionnées, suivi par environnement, outil de la stack ou mini-gestionnaire)
+        preuve: Unités appliquées dans l'ordre, une seule fois
+      - id: L7-06
+        titre: Répétition
+        type: nouveau
+        etat: a-venir
+        contenu: Répétition sur un environnement dédié
+        preuve: Répétition complète
+      - id: L7-07
+        titre: Livraison d’un projet test
+        type: nouveau
+        etat: a-venir
+        contenu: Livraison complète d'un projet test
+        preuve: Release livrée et tracée
+  - id: "8"
+    titre: Suite
+    objectif: Rapport exportable, bascule locale, contrôle d'écran local
+    lots:
+      - id: L8-01
+        titre: Rapport exportable
+        type: nouveau
+        etat: a-venir
+        contenu: Rapport de projet exportable (PDF, Word, diaporama) depuis l'onglet Documents
+      - id: L8-02
+        titre: Bascule vers le modèle local
+        type: nouveau
+        etat: a-venir
+        contenu: Bascule progressive vers le modèle local, type de tâche par type de tâche, selon le banc
+      - id: L8-03
+        titre: Contrôle d'écran local
+        type: nouveau
+        etat: a-venir
+        contenu: Pilote optionnel « contrôle d'écran local » (modèle local avec vision, dans une machine virtuelle)
+      - id: L8-04
+        titre: Nouveaux profils et pilotes
+        type: nouveau
+        etat: a-venir
+        contenu: Nouveaux profils, pilotes et adaptateurs au fil des projets réels (lots ajoutés ici au besoin)

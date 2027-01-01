@@ -27,10 +27,15 @@ const fichiers = {
     'modules:',
     '  - id: M',
     '    titre: Module de test',
+  ],
+  'plan.yaml': [
+    'phases:',
+    "  - id: '1'",
+    '    titre: Socle',
     '    lots:',
-    '      - { id: L-01, titre: Premier lot, type: nouveau, etat: valide }',
-    '      - { id: L-02, titre: Second lot, type: nouveau, etat: a-venir }',
-    '      - { id: L-03, titre: Troisieme lot, type: nouveau, etat: a-venir }',
+    '      - { id: L-01, titre: Premier lot, module: M, etat: valide }',
+    '      - { id: L-02, titre: Second lot, module: M, etat: a-venir }',
+    '      - { id: L-03, titre: Troisieme lot, module: M, etat: a-venir }',
   ],
   'CONSTITUTION.md': ['# Constitution', '', '- Projet de test.'],
 };

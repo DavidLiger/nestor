@@ -20,6 +20,7 @@ export interface ProjetAccueil {
   valides: number;
   aVenir: number;
   pourcent: number | null;
+  phasePlan: { id: string; valides: number; total: number } | null;
   lotActif: {
     id: string;
     titre: string;

@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { finsDeLigne, git, gitOk } from '../patchs/git.js';
-import { changerEtatModules, changerOrigineModules, ecrireFicheLot, ETATS_LOT, lireFicheLot, verifierNestor, ErreurFormatNestor } from '../projets/formats.js';
+import { changerLotPlan, ecrireFicheLot, ETATS_LOT, lireFicheLot, lirePlanMaitre, lireProjet, verifierNestor, ErreurFormatNestor } from '../projets/formats.js';
+import { genererPlanMd, type ChangementLot } from '../projets/plan-maitre.js';
 
 export type EtatLot = (typeof ETATS_LOT)[number];
 
@@ -14,12 +15,13 @@ export type EtatLot = (typeof ETATS_LOT)[number];
 export const fichiersNestorDuLot = (lot: string) => ({
   preuves: `.nestor/preuves/${lot}`,
   fiche: `.nestor/lots/${lot}.md`,
-  modules: '.nestor/modules.yaml',
+  plan: '.nestor/plan.yaml',
+  planMd: '.nestor/PLAN.md',
 });
 
 export function estFichierNestorDuLot(lot: string, chemin: string): boolean {
   const n = fichiersNestorDuLot(lot);
-  return chemin.startsWith(`${n.preuves}/`) || chemin === n.fiche || chemin === n.modules;
+  return chemin.startsWith(`${n.preuves}/`) || chemin === n.fiche || chemin === n.plan || chemin === n.planMd;
 }
 
 async function avecIndexTemporaire<T>(f: (env: Record<string, string>, fichier: string) => Promise<T>): Promise<T> {
@@ -106,30 +108,34 @@ export function ecrireEnGardantFins(fichier: string, texteLF: string): void {
 
 const lireLF = (f: string) => fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
 
-/** État du lot dans modules.yaml et dans sa fiche (si elle existe) ; contrôle du dossier .nestor/ après coup. */
-export function ecrireEtatLot(dossier: string, lot: string, etat: EtatLot): void {
+/** PLAN.md régénéré depuis plan.yaml. */
+export function ecrirePlanMd(dossier: string): void {
+  const n = path.join(dossier, '.nestor');
+  const plan = lirePlanMaitre(lireLF(path.join(n, 'plan.yaml')), '.nestor/plan.yaml');
+  const projet = lireProjet(lireLF(path.join(n, 'projet.yaml')), '.nestor/projet.yaml');
+  ecrireEnGardantFins(path.join(n, 'PLAN.md'), genererPlanMd(plan, projet.nom));
+}
+
+/** Champs du lot écrits dans plan.yaml, PLAN.md régénéré (sans contrôle du reste du dossier). */
+export function ecrirePlanLot(dossier: string, lot: string, champs: ChangementLot): void {
+  const fichier = path.join(dossier, '.nestor', 'plan.yaml');
+  ecrireEnGardantFins(fichier, changerLotPlan(lireLF(fichier), lot, champs, '.nestor/plan.yaml'));
+  ecrirePlanMd(dossier);
+}
+
+/** Champ du lot écrit dans le plan et dans sa fiche (si elle existe) ; contrôle du dossier .nestor/ après coup. */
+function ecrireLot(dossier: string, lot: string, champs: { etat: EtatLot } | { origine: string }): void {
   const n = fichiersNestorDuLot(lot);
-  const modules = path.join(dossier, ...n.modules.split('/'));
-  ecrireEnGardantFins(modules, changerEtatModules(lireLF(modules), lot, etat, n.modules));
+  ecrirePlanLot(dossier, lot, champs);
   const fiche = path.join(dossier, ...n.fiche.split('/'));
   if (fs.existsSync(fiche)) {
     const f = lireFicheLot(lireLF(fiche), n.fiche);
-    ecrireEnGardantFins(fiche, ecrireFicheLot({ ...f, entete: { ...f.entete, etat } }));
+    ecrireEnGardantFins(fiche, ecrireFicheLot({ ...f, entete: { ...f.entete, ...champs } }));
   }
   const r = verifierNestor(dossier);
   if (!r.ok) throw new ErreurFormatNestor(r.problemes);
 }
 
-/** Origine du lot (reprise, correctif) dans modules.yaml et dans sa fiche (si elle existe) ; contrôle après coup. */
-export function ecrireOrigineLot(dossier: string, lot: string, origine: string): void {
-  const n = fichiersNestorDuLot(lot);
-  const modules = path.join(dossier, ...n.modules.split('/'));
-  ecrireEnGardantFins(modules, changerOrigineModules(lireLF(modules), lot, origine, n.modules));
-  const fiche = path.join(dossier, ...n.fiche.split('/'));
-  if (fs.existsSync(fiche)) {
-    const f = lireFicheLot(lireLF(fiche), n.fiche);
-    ecrireEnGardantFins(fiche, ecrireFicheLot({ ...f, entete: { ...f.entete, origine } }));
-  }
-  const r = verifierNestor(dossier);
-  if (!r.ok) throw new ErreurFormatNestor(r.problemes);
-}
+export const ecrireEtatLot = (dossier: string, lot: string, etat: EtatLot): void => ecrireLot(dossier, lot, { etat });
+/** Origine du lot (reprise, correctif). */
+export const ecrireOrigineLot = (dossier: string, lot: string, origine: string): void => ecrireLot(dossier, lot, { origine });

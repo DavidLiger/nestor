@@ -8,6 +8,7 @@ import type { Config } from '../config.js';
 import type { FileTaches, Tache } from '../moteur/file.js';
 import { racineDepot } from '../patchs/git.js';
 import { verifierNestor } from '../projets/formats.js';
+import { lotsDuPlan, type PlanMaitre } from '../projets/plan-maitre.js';
 
 export interface OptionsLecture {
   file: FileTaches;
@@ -59,17 +60,11 @@ export interface LotLu {
   type: string;
   etat: string;
   module: string;
+  phase: string;
 }
 
-export function lotsDe(modules: unknown): LotLu[] {
-  const liste = Array.isArray(modules) ? modules : ((modules as { modules?: unknown[] } | null)?.modules ?? []);
-  const lots: LotLu[] = [];
-  for (const m of liste as { id?: string; lots?: Record<string, unknown>[] }[]) {
-    for (const l of m.lots ?? []) {
-      lots.push({ id: String(l.id), titre: String(l.titre ?? ''), type: String(l.type ?? ''), etat: String(l.etat ?? ''), module: String(m.id ?? '') });
-    }
-  }
-  return lots;
+export function lotsDe(plan: PlanMaitre | undefined): LotLu[] {
+  return plan ? lotsDuPlan(plan).map((l) => ({ id: l.id, titre: l.titre, type: l.type, etat: l.etat, module: l.module ?? '', phase: l.phase })) : [];
 }
 
 export function routesLecture({ file, config, systeme }: OptionsLecture): Hono {
@@ -90,7 +85,7 @@ export function routesLecture({ file, config, systeme }: OptionsLecture): Hono {
     if (!suivi) return c.json({ erreur: `Projet inconnu : ${id}.` }, 404);
     const nestor = await lireNestor(suivi.dossier);
     const taches = file.liste(1000).filter((t) => entreeDe(t).projet === id);
-    const lots = lotsDe(nestor?.modules).map((l) => {
+    const lots = lotsDe(nestor?.plan).map((l) => {
       const siennes = taches.filter((t) => entreeDe(t).lot === l.id);
       const t = siennes.find((x) => x.etat !== 'finie') ?? siennes[0];
       return { ...l, tache: t ? resumeTache(t) : null };

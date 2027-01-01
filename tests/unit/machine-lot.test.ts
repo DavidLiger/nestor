@@ -1,3 +1,4 @@
+import { ecrireEtatLot } from '../../src/server/lots/travail.js';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,7 +12,7 @@ import { gestionnairesLot, lireDonneesLot, MACHINE_LOT, terminerAttenteLot, type
 import { FileTaches, type Tache } from '../../src/server/moteur/file.js';
 import { Moteur } from '../../src/server/moteur/moteur.js';
 import { MARQUEUR } from '../../src/server/patchs/format.js';
-import { lireFicheLot, lireModules, trouverLot, RUBRIQUES_FICHE } from '../../src/server/projets/formats.js';
+import { lireFicheLot, lirePlanMaitre, trouverLot, RUBRIQUES_FICHE } from '../../src/server/projets/formats.js';
 import type { DemandeFusion, Forge, OptionsDemande } from '../../src/server/projets/forge.js';
 import { lignesAttribution } from '../../src/server/projets/git-lot.js';
 import { lignesPlan } from '../../src/server/cli/lots.js';
@@ -69,9 +70,15 @@ const FICHIERS_PROJET: Record<string, string> = {
     'modules:',
     '  - id: M',
     '    titre: Module de test',
+    '',
+  ].join('\n'),
+  '.nestor/plan.yaml': [
+    'phases:',
+    "  - id: '1'",
+    '    titre: Essai',
     '    lots:',
-    '      - { id: L-01, titre: Premier lot, type: nouveau, etat: a-venir }',
-    '      - { id: L-02, titre: Reprise du premier, type: reprise, etat: a-venir }',
+    '      - { id: L-01, titre: Premier lot, module: M, type: nouveau, etat: a-venir }',
+    '      - { id: L-02, titre: Reprise du premier, module: M, type: reprise, etat: a-venir }',
     '',
   ].join('\n'),
   '.nestor/CONSTITUTION.md': '# Constitution\n\n- Projet de test.\n',
@@ -184,7 +191,7 @@ function preparerEssai(reglages: Record<string, number> = {}, profil: Profil = P
     throw new Error('la tâche ne s’arrête pas');
   };
   const lancer = (demande = 'Ajouter la ligne trois.', lot = 'L-01') => moteur.ajouter('lot', { projet: 'essai', lot, demande });
-  const etatModules = (dossier = worktree) => trouverLot(lireModules(fs.readFileSync(path.join(dossier, '.nestor', 'modules.yaml'), 'utf8')), 'L-01')?.etat;
+  const etatModules = (dossier = worktree) => trouverLot(lirePlanMaitre(fs.readFileSync(path.join(dossier, '.nestor', 'plan.yaml'), 'utf8')), 'L-01')?.etat;
   const fermer = () => {
     file.fermer();
     etat.fermer();
@@ -263,11 +270,19 @@ describe('machine de lot (faux fournisseur)', { timeout: 120_000 }, () => {
     expect(t).toMatchObject({ etat: 'finie', issue: 'reussite', etape: 'fin-ok' });
     const local = g(e.worktree, 'rev-parse', 'HEAD');
     expect(g(e.depot, 'ls-remote', 'origin', 'refs/heads/nestor/L-01').split(/\s+/)[0]).toBe(local);
-    const message = g(e.worktree, 'log', '-1', '--format=%B');
+    // Deux commits : le code, puis le plan qui porte le hash du premier.
+    const code = g(e.worktree, 'rev-parse', 'HEAD~1');
+    expect(g(e.worktree, 'log', '-1', '--format=%s')).toBe(`L-01 : plan, commit ${code.slice(0, 7)}`);
+    expect(g(e.worktree, 'show', '--name-only', '--format=', 'HEAD').split('\n').sort()).toEqual(['.nestor/PLAN.md', '.nestor/plan.yaml']);
+    const plan = lirePlanMaitre(fs.readFileSync(path.join(e.worktree, '.nestor', 'plan.yaml'), 'utf8'));
+    expect(trouverLot(plan, 'L-01')).toMatchObject({ etat: 'valide', commit: code.slice(0, 7), taches: [{ titre: 'Ligne trois et test', fait: true }] });
+    expect(fs.readFileSync(path.join(e.worktree, '.nestor', 'PLAN.md'), 'utf8')).toContain(`\`${code.slice(0, 7)}\``);
+    expect(lireDonneesLot(t).livraison?.commit).toBe(code);
+    const message = g(e.worktree, 'log', '-1', '--format=%B', 'HEAD~1');
     expect(message.split('\n')[0]).toBe('L-01 : Premier lot');
     expect(lignesAttribution(message)).toEqual([]);
-    const commites = g(e.worktree, 'show', '--name-only', '--format=', 'HEAD').split('\n');
-    expect(commites.filter((f) => !f.startsWith('.nestor/preuves/L-01/')).sort()).toEqual(['.nestor/lots/L-01.md', '.nestor/modules.yaml', 'src/a.txt', 'tests/a.test.txt']);
+    const commites = g(e.worktree, 'show', '--name-only', '--format=', 'HEAD~1').split('\n');
+    expect(commites.filter((f) => !f.startsWith('.nestor/preuves/L-01/')).sort()).toEqual(['.nestor/PLAN.md', '.nestor/lots/L-01.md', '.nestor/plan.yaml', 'src/a.txt', 'tests/a.test.txt']);
     expect(commites.some((f) => f.endsWith('.sortie.log'))).toBe(false);
     expect(e.etatModules()).toBe('valide');
     expect(g(e.worktree, 'status', '--porcelain')).toBe('');
@@ -362,8 +377,32 @@ describe('machine de lot (faux fournisseur)', { timeout: 120_000 }, () => {
     expect(t).toMatchObject({ etat: 'finie', issue: 'reussite' });
     expect(g(e.worktree, 'rev-parse', 'HEAD')).toBe(commit);
     expect(e.forge.demandes.get('nestor/L-01')?.etat).toBe('ouverte');
-    expect(g(e.worktree, 'show', '--name-only', '--format=', 'HEAD').split('\n')).toContain('README.md');
+    expect(g(e.worktree, 'show', '--name-only', '--format=', 'HEAD~1').split('\n')).toContain('README.md');
     expect(e.etatModules()).toBe('valide');
+    e.fermer();
+  });
+
+  it('arrêt entre le commit du code et celui du plan : le commit du code est repris, pas refait', async () => {
+    const e = preparerEssai();
+    const id = e.lancer();
+    e.ia.pousser(PLAN);
+    await e.avancer(id);
+    e.moteur.decider(id, true);
+    e.ia.pousser(CODE_OK);
+    await e.avancer(id);
+    e.moteur.decider(id, true, '', tout(true));
+    e.ia.pousser(FICHE);
+    await e.avancer(id);
+    // Nestor s'est arrêté après le commit du code : ce commit existe déjà sur la branche, état « valide » écrit.
+    ecrireEtatLot(e.worktree, 'L-01', 'valide');
+    g(e.worktree, 'add', '-A');
+    g(e.worktree, 'commit', '-q', '-m', 'L-01 : Premier lot');
+    const code = g(e.worktree, 'rev-parse', 'HEAD');
+    e.moteur.decider(id, true);
+    const t = await e.avancer(id);
+    expect(t).toMatchObject({ etat: 'finie', issue: 'reussite' });
+    expect(g(e.worktree, 'rev-parse', 'HEAD~1')).toBe(code);
+    expect(lireDonneesLot(t).livraison?.commit).toBe(code);
     e.fermer();
   });
 
@@ -459,7 +498,7 @@ checklist:
     e.moteur.decider(id, true);
     t = await e.avancer(id);
     expect(t).toMatchObject({ etat: 'finie', issue: 'reussite' });
-    const commites = g(e.worktree, 'show', '--name-only', '--format=', 'HEAD').split('\n').filter((f) => !f.startsWith('.nestor/'));
+    const commites = g(e.worktree, 'show', '--name-only', '--format=', 'HEAD~1').split('\n').filter((f) => !f.startsWith('.nestor/'));
     expect(commites.sort()).toEqual(['package-lock.json', 'package.json']);
     expect(g(e.worktree, 'status', '--porcelain')).toBe('');
     e.fermer();
