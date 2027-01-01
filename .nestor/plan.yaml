@@ -101,9 +101,10 @@ phases:
         module: LOTS
         type: nouveau
         mene: conversation
-        etat: a-venir
+        etat: valide
         contenu: "Robustesse des lots menés par Nestor (constats de L1-07a) : patch d'un fichier déjà modifié dans le lot (refus de Git), paquet limité aux fichiers de la tâche, écritures en cache par appel mesurées et réduites, checklist contrôlée contre les commandes réelles"
         preuve: "Lot du bac à sable qui modifie un fichier déjà touché par une tâche précédente : aucun patch refusé ; coût par appel relevé et comparé à L1-07a ; même petit lot du bac à sable mené par Nestor et en conversation, % de forfait relevé avant et après chacun"
+        commit: 3bb551b
       - id: L1-07c2
         titre: Supervision
         module: PLAN
