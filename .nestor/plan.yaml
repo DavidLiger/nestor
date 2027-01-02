@@ -133,9 +133,10 @@ phases:
         titre: Tout modèle, local ou propriétaire
         type: nouveau
         mene: conversation
-        etat: a-venir
+        etat: valide
         contenu: "Tout modèle, local ou propriétaire : fournisseur API compatible OpenAI (serveur local ou distant), autant de fournisseurs déclarés que voulu ; un modèle dont l'API n'est pas compatible reçoit son adaptateur (ajouté ici au besoin) ; dans la config de Nestor : adresse du serveur, référence de la clé (clé dans le coffre de Windows, jamais dans un fichier versionné), contexte effectif ; fournisseur et modèle choisis par projet et par type de tâche dans `projet.yaml` ; serveur local (Magnitude) joint par son adresse, lancé par commande déclarée si besoin ; Qwen4-35B-A3B en EQ2 (2-bit)"
         preuve: Appel réel à un modèle local par API compatible OpenAI et à un modèle propriétaire (Claude par `claude-cli`, forfait Pro), tokens comptés, même format de réponse ; changement de fournisseur d'un projet par `projet.yaml` seul ; clé absente des logs et des preuves
+        commit: 41b0e49
       - id: L2-02
         titre: Verrou GPU
         type: nouveau
