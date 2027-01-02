@@ -141,10 +141,11 @@ phases:
         titre: Verrou GPU
         type: nouveau
         mene: conversation
-        etat: a-venir
+        etat: valide
         contenu: "Verrou GPU : appel local et commandes « GPU » jamais en même temps ; mémoire vidéo libre lue par `nvidia-smi`, attente signalée"
         ecrans: widget « Je travaille sur »
         preuve: Deux tâches GPU sérialisées ; attente affichée
+        commit: 39cbe5c
       - id: L2-03
         titre: Banc d'essai
         type: nouveau
