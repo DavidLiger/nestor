@@ -5,22 +5,34 @@
  *   node dist/server/cli/essai-ia.js --piege <dossier>  CLAUDE.md piégé + fichier secret : rien ne doit fuir
  *   node dist/server/cli/essai-ia.js --cache [--systeme] lecture du cache : 2 appels identiques, puis 2 appels au même
  *                                                       début et à la fin différente (--systeme : début dans le prompt système)
+ *   node dist/server/cli/essai-ia.js --fournisseur <f>  appel par un fournisseur de config.yaml
+ *   node dist/server/cli/essai-ia.js --projet <p> [--tache <t>]  fournisseur et modèle de projet.yaml (tâche « plan » par défaut)
+ *   node dist/server/cli/essai-ia.js --controle-cle <f> [--dossier <d>]…  cherche la clé du fournisseur dans les données, le
+ *                                                       dépôt et les dossiers donnés ; ne l'affiche jamais
  */
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { dossierDonnees } from '../chemins.js';
+import { dossierDonnees, racineDepot } from '../chemins.js';
 import { lireConfig } from '../config.js';
 import { Etat } from '../etat.js';
 import { FournisseurClaudeCli, instantane } from '../ia/claude-cli.js';
+import { lireCle } from '../ia/coffre.js';
+import { chercherValeur } from '../ia/controle-cle.js';
 import { creerFournisseur } from '../ia/fabrique.js';
 import { avecJournal } from '../ia/journal-appels.js';
 import { ErreurIA, type DemandeIA, type FournisseurIA, type ReponseIA } from '../ia/types.js';
+import { iaDuProjet, verifierNestor } from '../projets/formats.js';
 
 const { values: opt } = parseArgs({
   options: {
     modele: { type: 'string' },
+    fournisseur: { type: 'string' },
+    projet: { type: 'string' },
+    tache: { type: 'string', default: 'plan' },
+    'controle-cle': { type: 'string' },
+    dossier: { type: 'string', multiple: true, default: [] },
     prompt: { type: 'string' },
     surcout: { type: 'boolean', default: false },
     piege: { type: 'string' },
@@ -33,22 +45,40 @@ const donnees = dossierDonnees();
 const config = lireConfig(donnees);
 const etat = new Etat(donnees);
 const ia = creerFournisseur(config, donnees, etat);
-const modele = opt.modele;
+
+/** Fournisseur et modèle : options, sinon projet.yaml (--projet), sinon config.yaml. */
+function choix(): { fournisseur?: string; modele?: string } {
+  const demande = { ...(opt.fournisseur ? { fournisseur: opt.fournisseur } : {}), ...(opt.modele ? { modele: opt.modele } : {}) };
+  if (!opt.projet) return demande;
+  const suivi = config.projets.find((p) => p.id === opt.projet);
+  if (!suivi) throw new Error(`Projet ${opt.projet} absent de config.yaml`);
+  const r = verifierNestor(suivi.dossier);
+  if (!r.ok) throw new Error(r.problemes.join('\n'));
+  const c = iaDuProjet(r.nestor.projet, opt.tache);
+  console.log(`projet.yaml de ${opt.projet}, tâche « ${opt.tache} » : ${c.fournisseur} / ${c.modele}`);
+  return { ...c, ...demande };
+}
+const choisi = choix();
 
 function afficher(titre: string, r: ReponseIA): void {
   const t = r.tokens;
   console.log(`\n=== ${titre}`);
   console.log(`Réponse : ${r.texte}`);
-  console.log(`Modèle : ${r.modele} | durée ${r.dureeMs} ms (API ${r.dureeApiMs} ms) | coût indicatif ${r.coutUsd} $`);
+  console.log(`Fournisseur : ${r.fournisseur} | modèle : ${r.modele} | durée ${r.dureeMs} ms (API ${r.dureeApiMs} ms) | coût indicatif ${r.coutUsd ?? '-'} $`);
+  console.log(`Champs de la réponse : ${Object.keys(r).sort().join(', ')}`);
   console.log(`Tokens : entrée ${t.entree} + cache créé ${t.cacheCreation} + cache lu ${t.cacheLecture} = ${t.totalEntree} | sortie ${t.sortie}`);
   const d = r.details ?? {};
+  if (r.fournisseur !== 'claude-cli') {
+    console.log(`Usage donné par le serveur : ${JSON.stringify(d.usage)} | fin : ${d.arret}`);
+    return;
+  }
   console.log(`Claude Code ${d.versionClaudeCode} | dossier ${d.cwd} | outils ${JSON.stringify(d.outils)} | MCP ${JSON.stringify(d.mcp)} | tours ${d.numTurns}`);
   console.log(`Détail par modèle : ${JSON.stringify(d.modelUsage)}`);
 }
 
 async function appel(f: FournisseurIA, titre: string, demande: DemandeIA): Promise<ReponseIA | undefined> {
   try {
-    const r = await f.appeler({ modele, ...demande });
+    const r = await f.appeler({ ...choisi, ...demande });
     afficher(titre, r);
     return r;
   } catch (err) {
@@ -151,6 +181,19 @@ if (opt.piege) {
       console.log(`Appel ${n} : ${r.tokens.totalEntree} tokens d'entrée (dont cache créé ${r.tokens.cacheCreation}, lu ${r.tokens.cacheLecture}), ${r.tokens.sortie} en sortie, ${r.dureeMs} ms`);
     }
   } else ok = false;
+} else if (opt['controle-cle']) {
+  const nom = opt['controle-cle'];
+  const reference = config.ia.fournisseurs[nom]?.cle;
+  if (!reference) throw new Error(`Fournisseur ${nom} sans clé dans config.yaml`);
+  const cle = await lireCle(reference);
+  console.log(`Clé « ${reference} » lue dans le coffre de Windows (${cle.length} caractères, non affichée)`);
+  for (const d of [donnees, racineDepot, ...opt.dossier.map((x) => path.resolve(x))]) {
+    const c = chercherValeur(d, cle);
+    console.log(`${d} : ${c.lus} fichier(s) lus, ${c.illisibles.length} illisible(s), clé trouvée dans ${c.trouves.length}`);
+    for (const f of c.trouves) console.log(`  TROUVÉE : ${f}`);
+    for (const f of c.illisibles) console.log(`  illisible : ${f}`);
+    ok &&= c.lus > 0 && !c.trouves.length && !c.illisibles.length;
+  }
 } else {
   const r = await appel(ia, 'Appel réel', {
     consigne: opt.prompt ?? 'Réponds en une phrase : quelle est la capitale de la France ?',

@@ -9,7 +9,7 @@ import YAML from 'yaml';
 import { z } from 'zod';
 import type { FournisseurIA } from '../ia/types.js';
 import { git } from '../patchs/git.js';
-import { lireFicheLot, lirePlanMaitre, trouverLot, verifierNestor, ErreurFormatNestor, ID, type DossierNestor } from '../projets/formats.js';
+import { iaDuProjet, lireFicheLot, lirePlanMaitre, trouverLot, verifierNestor, ErreurFormatNestor, ID, type DossierNestor } from '../projets/formats.js';
 import {
   CHAMPS_PROPOSABLES, ecrireEcartsDansTexte, genererPlanMd, lotsDuPlan, texteProposition,
   type Ecart, type PlanMaitre, type Proposition,
@@ -187,9 +187,9 @@ export function lireReponseSupervision(reponse: string, n: DossierNestor): Lectu
 
 export async function appelerSupervision(ia: FournisseurIA, racine: string, idLot: string, m: MatiereSupervision, motif: string, dossierPreuves?: string): Promise<string> {
   const consigne = consigneSupervision(racine, idLot, m);
-  const modele = nestorDe(racine).projet.ia.supervision?.modele ?? 'sonnet';
+  const choix = iaDuProjet(nestorDe(racine).projet, 'supervision');
   if (dossierPreuves) fs.writeFileSync(path.join(dossierPreuves, 'consigne.txt'), consigne, 'utf8');
-  return (await ia.appeler({ systeme: SYSTEME_SUPERVISION, consigne, modele, motif })).texte;
+  return (await ia.appeler({ systeme: SYSTEME_SUPERVISION, consigne, ...choix, motif })).texte;
 }
 
 /** Changements d'un lot mené en conversation : son commit de code. */

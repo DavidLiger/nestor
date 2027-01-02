@@ -28,18 +28,19 @@ export function creerMoteurNestor(donnees: string, o: OptionsMoteurNestor = {}):
   if (o.config) {
     const initiale = o.config;
     const etat = new Etat(donnees);
+    // Relue à chaque étape et à chaque appel d'IA ; config.yaml devenu invalide : la dernière valide reste.
+    const config = () => {
+      try {
+        return lireConfig(donnees);
+      } catch {
+        return initiale;
+      }
+    };
     lot = gestionnairesLot({
       donnees,
-      ia: creerFournisseur(initiale, donnees, etat),
+      ia: creerFournisseur(config, donnees, etat),
       etat,
-      // Relue à chaque étape ; config.yaml devenu invalide : la dernière valide reste.
-      config: () => {
-        try {
-          return lireConfig(donnees);
-        } catch {
-          return initiale;
-        }
-      },
+      config,
       journal: o.journal,
     });
   }

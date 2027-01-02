@@ -10,6 +10,35 @@ const schemaClaudeCli = z.object({
   delaiSecondes: z.number().int().min(10).max(3600).default(300),
 });
 
+/** Fournisseur d'IA joint par une API compatible OpenAI (L2-01). */
+const schemaFournisseur = z
+  .object({
+    /** Type d'API ; un autre type demande son adaptateur (ia/fabrique.ts). */
+    type: z.literal('openai'),
+    adresse: z
+      .url({ protocol: /^https?$/, error: 'adresse http(s) attendue' })
+      .refine((a) => !/^[a-z]+:\/\/[^/]*@/i.test(a), 'aucun identifiant dans l\'adresse')
+      .transform((a) => a.replace(/\/+$/, '')),
+    /** Nom de la clé dans le coffre de Windows, jamais la clé. */
+    cle: z.string().min(1).optional(),
+    modeleParDefaut: z.string().min(1),
+    /** Nom court (utilisé dans projet.yaml) : identifiant attendu par le serveur. */
+    modeles: z.record(z.string(), z.string().min(1)).default({}),
+    /** Contexte effectif, en tokens (entrée + sortie). */
+    contexte: z.number().int().min(1024),
+    sortieMax: z.number().int().min(256).default(16384),
+    delaiSecondes: z.number().int().min(10).max(7200).default(1800),
+    /** Champs ajoutés à la demande (ex. reasoning_effort: low). */
+    parametres: z.record(z.string(), z.unknown()).default({}),
+    /** Lancement du serveur quand il ne répond pas. */
+    commande: z
+      .object({ executable: z.string().min(1), arguments: z.array(z.string()).default([]), attenteSecondes: z.number().int().min(1).max(1800).default(180) })
+      .strict()
+      .optional(),
+  })
+  .strict()
+  .refine((f) => f.sortieMax < f.contexte, 'sortieMax doit être plus petit que contexte');
+
 const schemaPatchs = z.object({
   /** Réponse « fichier entier » permise pour un fichier existant de ce nombre de lignes au plus. */
   seuilFichierEntier: z.number().int().min(0).max(100000).default(300),
@@ -54,9 +83,15 @@ export const schemaConfig = z.object({
   nom: z.string().trim().max(60).optional(),
   ia: z
     .object({
-      fournisseur: z.enum(['claude-cli']).default('claude-cli'),
+      /** Fournisseur des appels qui n'en nomment pas (les projets nomment le leur dans projet.yaml). */
+      fournisseur: z.string().default('claude-cli'),
       claudeCli: schemaClaudeCli.prefault({}),
+      fournisseurs: z
+        .record(z.string().regex(/^[a-z0-9][a-z0-9-]*$/), schemaFournisseur)
+        .default({})
+        .refine((f) => !Object.hasOwn(f, 'claude-cli'), 'claude-cli se règle dans claudeCli'),
     })
+    .refine((ia) => ia.fournisseur === 'claude-cli' || Object.hasOwn(ia.fournisseurs, ia.fournisseur), { path: ['fournisseur'], message: 'fournisseur non déclaré' })
     .prefault({}),
   patchs: schemaPatchs.prefault({}),
   lots: schemaLots.prefault({}),

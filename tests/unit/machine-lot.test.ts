@@ -216,6 +216,7 @@ describe('machine de lot (faux fournisseur)', { timeout: 120_000 }, () => {
     expect(t.etape).toBe('valider-plan');
     expect(e.etatModules()).toBe('en-cours');
     expect(e.ia.demandes[0].modele).toBe('opus');
+    expect(e.ia.demandes[0].fournisseur).toBe('claude-cli');
     expect(e.ia.derniere()).toContain('Ajouter la ligne trois.'); // demande de David
     expect(e.ia.derniere()).toContain('src/a.txt ('); // carte du dépôt
     const md = lireFicheLot(fs.readFileSync(path.join(e.worktree, '.nestor', 'lots', 'L-01.md'), 'utf8'));

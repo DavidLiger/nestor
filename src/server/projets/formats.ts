@@ -28,12 +28,15 @@ const cheminRelatif = z.string().superRefine((c, ctx) => {
   if (raison) ctx.addIssue({ code: 'custom', message: `chemin refusé (${raison})` });
 });
 
-export const FOURNISSEURS_IA = ['claude-cli'] as const;
 export const RUBRIQUES_LOT = ['Spécification', 'Plan', 'Tâches', 'Checklist fonctionnelle'] as const;
 /** Rubriques de la fiche, écrites par Nestor après le code (L1-06) : toutes, dans l'ordre, ou aucune. */
 export const RUBRIQUES_FICHE = ['Objectif', 'Ce qui a été fait', 'Décisions', 'Limites connues', 'Comment vérifier', 'Preuves', 'Liens', 'Coût'] as const;
 export type RubriqueLot = (typeof RUBRIQUES_LOT)[number];
 export type RubriqueFiche = (typeof RUBRIQUES_FICHE)[number];
+/** Fournisseur : « claude-cli » ou un nom déclaré dans config.yaml (ia.fournisseurs), contrôlé à l'appel. */
+const choixIA = z.object({ fournisseur: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'nom de fournisseur attendu (ex. claude-cli, local)'), modele: texte }).strict();
+export type ChoixIA = z.infer<typeof choixIA>;
+
 export const schemaProjet = z
   .object({
     nom: texte,
@@ -52,10 +55,13 @@ export const schemaProjet = z
     profils: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'identifiant de profil attendu (ex. typescript)')).min(1),
     /** Type de tâche (plan, code, fiche…) → fournisseur + modèle. */
     ia: z
-      .record(z.string().regex(/^[a-z][a-z0-9-]*$/, 'type de tâche attendu (ex. plan, code, fiche)'), z.object({ fournisseur: z.enum(FOURNISSEURS_IA), modele: texte }).strict())
+      .record(z.string().regex(/^[a-z][a-z0-9-]*$/, 'type de tâche attendu (ex. plan, code, fiche)'), choixIA)
       .refine((r) => Object.keys(r).length > 0, 'au moins un type de tâche'),
   })
   .strict();
+
+/** Fournisseur et modèle d'un type de tâche ; type absent de projet.yaml : Claude. */
+export const iaDuProjet = (projet: z.infer<typeof schemaProjet>, type: string): ChoixIA => projet.ia[type] ?? { fournisseur: 'claude-cli', modele: 'sonnet' };
 
 const schemaModule = z
   .object({ id, titre: texte, dependances: z.array(id).default([]) })

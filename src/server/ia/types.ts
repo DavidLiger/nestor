@@ -1,5 +1,5 @@
 /**
- * Interface commune des fournisseurs d'IA (claude-cli en Phase 1, local en Phase 2).
+ * Interface commune des fournisseurs d'IA (claude-cli, et tout serveur compatible OpenAI déclaré dans config.yaml).
  * L'IA n'a aucun outil : un texte entre, un texte sort. Chaque appel est court et sans mémoire.
  */
 
@@ -8,6 +8,8 @@ export interface DemandeIA {
   consigne: string;
   /** Prompt système (court). Sinon, celui du fournisseur. */
   systeme?: string;
+  /** Fournisseur de cet appel (projet.yaml). Sinon, celui de config.yaml. */
+  fournisseur?: string;
   /** Modèle pour cet appel. Sinon, le modèle par défaut du fournisseur. */
   modele?: string;
   /** Délai maximal de cet appel. Sinon, celui du fournisseur. */
@@ -43,6 +45,9 @@ export type CodeErreurIA =
   | 'delai' // délai maximal dépassé
   | 'sortie' // sortie illisible ou incomplète
   | 'api' // erreur rendue par le fournisseur (authentification, quota…)
+  | 'config' // fournisseur non déclaré
+  | 'cle' // clé absente du coffre ou refusée
+  | 'contexte' // texte trop long pour le modèle
   | 'outils' // le fournisseur expose des outils : appel refusé
   | 'fichiers'; // le dossier neutre a changé pendant l'appel
 

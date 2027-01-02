@@ -15,7 +15,7 @@ import { schemaEntreeLot, type EntreeLot } from '../lots/machine.js';
 import { ecrireSurMain, mettreAJour } from '../lots/plan-main.js';
 import { ecrirePlan, lireControle, nestorDe, noterControle, trancherEcart } from '../lots/supervision.js';
 import type { FileTaches } from '../moteur/file.js';
-import { changerLotPlan, raisonNonLancable } from '../projets/formats.js';
+import { changerLotPlan, iaDuProjet, raisonNonLancable } from '../projets/formats.js';
 import { etatLot as restesLot } from '../projets/git-lot.js';
 import { raisonBlocageEcart, schemaProposition, trouverLot, type Proposition } from '../projets/plan-maitre.js';
 import { masquerSecrets } from '../projets/secrets.js';
@@ -124,7 +124,7 @@ export function routesPlan(o: OptionsPlan): Hono {
       const r = await o.ia().appeler({
         systeme: SYSTEME_DEMANDE,
         consigne: consigneDemande(n.plan, n.modules.modules, demande),
-        modele: n.projet.ia.plan?.modele ?? 'sonnet',
+        ...iaDuProjet(n.projet, 'plan'),
         motif: `demande ${id}`,
       });
       return { proposition: lireReponseDemande(r.texte, n.plan, n.modules.modules) };

@@ -1,4 +1,5 @@
 import type { Etat } from '../etat.js';
+import { masquerSecrets } from '../projets/secrets.js';
 import { ErreurIA, tokensVides, type FournisseurIA } from './types.js';
 
 export const ALERTE_VERSION = 'version-claude-code';
@@ -49,7 +50,7 @@ export function avecJournal(fournisseur: FournisseurIA, etat: Etat, modeleParDef
           debut, fournisseur: fournisseur.nom, modeleDemande, modele: e.partiel.modele ?? modeleDemande, motif,
           statut: e.code === 'delai' ? 'delai' : 'erreur', dureeMs: e.partiel.dureeMs ?? Date.now() - debut,
           tokensEntree: t.entree, tokensCacheCreation: t.cacheCreation, tokensCacheLecture: t.cacheLecture,
-          tokensSortie: t.sortie, coutUsd: e.partiel.coutUsd ?? null, erreur: `${e.code} : ${e.message}`.slice(0, 2000),
+          tokensSortie: t.sortie, coutUsd: e.partiel.coutUsd ?? null, erreur: masquerSecrets(`${e.code} : ${e.message}`).slice(0, 2000),
           versionClaudeCode,
         });
         throw e;

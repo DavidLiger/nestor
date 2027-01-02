@@ -24,7 +24,7 @@ import type { ContexteEtape, Gestionnaire, ResultatEtape } from '../moteur/moteu
 import { appliquerReponse } from '../patchs/application.js';
 import { extraire } from '../patchs/extraction.js';
 import { git, racineDepot } from '../patchs/git.js';
-import { ecrireFicheLot, ErreurFormatNestor, ID, lireFicheLot, raisonNonLancable, RUBRIQUES_FICHE, trouverLot, verifierNestor, type DossierNestor } from '../projets/formats.js';
+import { ecrireFicheLot, ErreurFormatNestor, iaDuProjet, ID, lireFicheLot, raisonNonLancable, RUBRIQUES_FICHE, trouverLot, verifierNestor, type DossierNestor } from '../projets/formats.js';
 import { creerForge, depotDuRemote, type DemandeFusion, type Forge } from '../projets/forge.js';
 import { brancheLot, commiterLot, fichiersChanges, messageCommit, ouvrirLot, pousserLot } from '../projets/git-lot.js';
 import {
@@ -324,7 +324,7 @@ export function gestionnairesLot(deps: DependancesLot): Record<(typeof TYPES_ETA
     // Prompt système : partie fixe du lot, la même à chaque étape (relue en cache) ; consigne : partie variable.
     const systeme = systemeLot(infos(d, n));
     fs.writeFileSync(path.join(ctx.dossierPreuves, 'systeme.txt'), systeme, 'utf8');
-    return deps.ia.appeler({ systeme, consigne, modele: n.projet.ia[type]?.modele ?? 'sonnet', motif: `${prefixeMotif(d.entree.projet, d.entree.lot, ctx.tache.id)}${ctx.etape}` });
+    return deps.ia.appeler({ systeme, consigne, ...iaDuProjet(n.projet, type), motif: `${prefixeMotif(d.entree.projet, d.entree.lot, ctx.tache.id)}${ctx.etape}` });
   }
 
   /** Réponse refusée : relance du même appel, ou blocage après trop de refus de suite. */
