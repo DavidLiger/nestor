@@ -140,7 +140,7 @@ phases:
       - id: L2-02
         titre: Verrou GPU
         type: nouveau
-        mene: nestor
+        mene: conversation
         etat: a-venir
         contenu: "Verrou GPU : appel local et commandes « GPU » jamais en même temps ; mémoire vidéo libre lue par `nvidia-smi`, attente signalée"
         ecrans: widget « Je travaille sur »
@@ -148,7 +148,7 @@ phases:
       - id: L2-03
         titre: Banc d'essai
         type: nouveau
-        mene: nestor
+        mene: conversation
         etat: a-venir
         contenu: "Banc d'essai : même lot mené par deux fournisseurs dans deux espaces isolés ; tableau comparatif (portes, essais, patchs refusés, durée, tokens/s, mémoire) dans les preuves"
         ecrans: à maquetter d'abord
