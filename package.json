@@ -8,6 +8,7 @@
     "start": "node --disable-warning=ExperimentalWarning dist/server/index.js",
     "mot-de-passe": "node dist/server/cli/definir-mot-de-passe.js",
     "ia:essai": "node --disable-warning=ExperimentalWarning dist/server/cli/essai-ia.js",
+    "gpu": "node --disable-warning=ExperimentalWarning dist/server/cli/gpu.js",
     "moteur:demo": "node --disable-warning=ExperimentalWarning dist/server/cli/moteur-demo.js",
     "projet": "node --disable-warning=ExperimentalWarning dist/server/cli/projet.js",
     "plan": "node --disable-warning=ExperimentalWarning dist/server/cli/plan.js",

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { utiliserGpu } from '../gpu/verrou.js';
 import { arreterArbre, lancer, resoudreExecutable } from '../ia/executable.js';
 
 /**
@@ -17,6 +18,10 @@ export const schemaCommande = z
     delaiSecondes: z.number().positive().max(24 * 3600),
     /** Variables ajoutées à l'environnement de Nestor, pour cette commande seulement. */
     env: z.record(z.string(), z.string()).default({}),
+    /** Commande qui utilise la carte graphique : passe par le verrou GPU. */
+    gpu: z.boolean().optional(),
+    /** Mémoire vidéo libre exigée, en Mio (commande « gpu »). */
+    vramMinMo: z.number().int().min(1).optional(),
   })
   .strict();
 
@@ -100,13 +105,19 @@ export class Executeur {
   }
 
   /**
-   * Lance la commande déclarée et attend sa fin. Preuves écrites dans dossierPreuves :
+   * Lance la commande déclarée et attend sa fin (une commande « gpu » attend d'abord la carte graphique ;
+   * attente maximale dépassée : ErreurGpu, rien n'est lancé). Preuves écrites dans dossierPreuves :
    * <nom>.sortie.log et <nom>.resultat.json. Un échec de la commande est un résultat, pas une exception.
    */
   executer(id: string, dossierPreuves: string, nom: string = id): Promise<ResultatCommande> {
     if (!this.estDeclaree(id)) return Promise.reject(new ErreurCommande('non-declaree', `Commande non déclarée : ${id}`));
     if (!/^[\w.-]+$/.test(nom)) return Promise.reject(new ErreurCommande('nom', `Nom de preuve invalide : ${nom}`));
     const decl = this.registre[id];
+    if (!decl.gpu) return this.lancerCommande(id, decl, dossierPreuves, nom);
+    return utiliserGpu({ libelle: `commande « ${id} »`, vramMinMo: decl.vramMinMo }, () => this.lancerCommande(id, decl, dossierPreuves, nom));
+  }
+
+  private lancerCommande(id: string, decl: CommandeDeclaree, dossierPreuves: string, nom: string): Promise<ResultatCommande> {
     fs.mkdirSync(dossierPreuves, { recursive: true });
     const fichierSortie = path.join(dossierPreuves, `${nom}.sortie.log`);
     const fichierResultat = path.join(dossierPreuves, `${nom}.resultat.json`);

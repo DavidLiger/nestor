@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import { Hono } from 'hono';
 import type { Config } from '../config.js';
+import { attentesGpu, raisonAttente } from '../gpu/verrou.js';
 import { avancementDe, donneesDe, etatLot, evenementDe, lotActif, phasePlanDe, phasesDe, type Evenement, type LotSuivi } from '../lots/accueil.js';
 import { NOM_MACHINE_LOT } from '../lots/machine.js';
 import { lireControle } from '../lots/supervision.js';
@@ -111,7 +112,9 @@ export function routesAccueil({ file, config, donnees, maintenant = Date.now }: 
     }
     evenements.sort((a, b) => b.le - a.le || b.id - a.id);
 
-    return c.json({ nom: config().nom ?? null, projets, attentes, travail, suite, coherence, evenements: evenements.slice(0, EVENEMENTS_MAX) });
+    const gpu = attentesGpu().map((a) => ({ id: a.id, libelle: a.libelle, motif: a.motif, raison: raisonAttente(a), depuis: a.depuis }));
+
+    return c.json({ nom: config().nom ?? null, gpu, projets, attentes, travail, suite, coherence, evenements: evenements.slice(0, EVENEMENTS_MAX) });
   });
 
   return api;

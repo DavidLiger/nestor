@@ -20,6 +20,20 @@ export const MACHINE_DEMO: DefinitionMachine = {
   },
 };
 
+/** Essai du verrou GPU (L2-02) : une commande « gpu » seule ; la variante « memoire » exige 4 000 Mio libres. */
+const machineGpu = (nom: string, commande: string): DefinitionMachine => ({
+  nom,
+  depart: 'commande',
+  etapes: {
+    commande: { type: 'commande', commande, suite: { ok: 'fin-ok', echec: 'fin-echec' } },
+    'fin-ok': { type: 'fin', issue: 'reussite' },
+    'fin-echec': { type: 'fin', issue: 'echec' },
+  },
+});
+export const MACHINE_DEMO_GPU = machineGpu('demo-gpu', 'demo-gpu');
+export const MACHINE_DEMO_GPU_MEMOIRE = machineGpu('demo-gpu-memoire', 'demo-gpu-memoire');
+export const VRAM_DEMO_MO = 4000;
+
 export const DUREE_IA_DEMO_MS = 3000;
 export const DUREE_COMMANDE_DEMO_S = 12;
 
@@ -29,14 +43,17 @@ const SCRIPT_TRAVAIL =
   "const t=setInterval(()=>{i++;console.log('travail '+i+'/'+n);if(i>=n)clearInterval(t);},1000);";
 
 export function commandesDemo(donnees: string): DeclarationsCommandes {
+  const travail = {
+    executable: process.execPath,
+    args: ['-e', SCRIPT_TRAVAIL],
+    dossier: path.join(donnees, 'moteur-demo'),
+    delaiSecondes: 120,
+    env: { NESTOR_DEMO_DUREE: String(DUREE_COMMANDE_DEMO_S) },
+  };
   return {
-    'demo-travail': {
-      executable: process.execPath,
-      args: ['-e', SCRIPT_TRAVAIL],
-      dossier: path.join(donnees, 'moteur-demo'),
-      delaiSecondes: 120,
-      env: { NESTOR_DEMO_DUREE: String(DUREE_COMMANDE_DEMO_S) },
-    },
+    'demo-travail': travail,
+    'demo-gpu': { ...travail, gpu: true },
+    'demo-gpu-memoire': { ...travail, gpu: true, vramMinMo: VRAM_DEMO_MO },
   };
 }
 

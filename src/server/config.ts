@@ -30,6 +30,10 @@ const schemaFournisseur = z
     delaiSecondes: z.number().int().min(10).max(7200).default(1800),
     /** Champs ajoutés à la demande (ex. reasoning_effort: low). */
     parametres: z.record(z.string(), z.unknown()).default({}),
+    /** Modèle sur la carte graphique de ce PC : ses appels passent par le verrou GPU. */
+    gpu: z.boolean().default(false),
+    /** Mémoire vidéo libre exigée avant un appel, en Mio ; absente : verrou seul. */
+    vramMinMo: z.number().int().min(1).optional(),
     /** Lancement du serveur quand il ne répond pas. */
     commande: z
       .object({ executable: z.string().min(1), arguments: z.array(z.string()).default([]), attenteSecondes: z.number().int().min(1).max(1800).default(180) })
@@ -93,6 +97,8 @@ export const schemaConfig = z.object({
     })
     .refine((ia) => ia.fournisseur === 'claude-cli' || Object.hasOwn(ia.fournisseurs, ia.fournisseur), { path: ['fournisseur'], message: 'fournisseur non déclaré' })
     .prefault({}),
+  /** Verrou GPU (L2-02). */
+  gpu: z.object({ attenteMaxMinutes: z.number().int().min(1).max(1440).default(30) }).strict().prefault({}),
   patchs: schemaPatchs.prefault({}),
   lots: schemaLots.prefault({}),
   projets: z

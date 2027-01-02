@@ -41,6 +41,15 @@ export interface TravailAccueil {
   total?: number;
 }
 
+/** Demande qui attend la carte graphique. */
+export interface AttenteGpuAccueil {
+  id: number;
+  libelle: string;
+  motif: 'verrou' | 'memoire';
+  raison: string;
+  depuis: number;
+}
+
 export interface EvenementAccueil {
   id: number;
   le: number;
@@ -62,6 +71,7 @@ export interface CoherenceAccueil {
 
 export interface VueAccueil {
   nom: string | null;
+  gpu: AttenteGpuAccueil[];
   coherence: CoherenceAccueil[];
   projets: ProjetAccueil[];
   attentes: AttenteAccueil[];

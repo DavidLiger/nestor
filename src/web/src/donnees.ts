@@ -46,6 +46,8 @@ export interface Travail {
 export interface EtatNestor {
   auRepos: boolean;
   travail: Travail | null;
+  /** Attentes de mémoire vidéo : à toi d'agir. */
+  gpuMemoire: number;
 }
 
 export class ErreurNonConnecte extends Error {
@@ -67,8 +69,8 @@ export const lireLots = async (projet: string): Promise<LotLu[]> =>
   (await lire<{ lots: LotLu[] }>(`/api/projets/${encodeURIComponent(projet)}/lots`)).lots;
 export const lireAttentes = async (): Promise<Attente[]> => (await lire<{ attentes: Attente[] }>('/api/attentes')).attentes;
 export const lireEtat = async (): Promise<EtatNestor> => {
-  const e = await lire<{ auRepos: boolean; travail: Travail | null }>('/api/etat');
-  return { auRepos: e.auRepos, travail: e.travail };
+  const e = await lire<{ auRepos: boolean; travail: Travail | null; gpuMemoire?: number }>('/api/etat');
+  return { auRepos: e.auRepos, travail: e.travail, gpuMemoire: e.gpuMemoire ?? 0 };
 };
 
 /** Phrase de l'état de Nestor, à la première personne. */

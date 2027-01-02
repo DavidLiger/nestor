@@ -1,5 +1,6 @@
 import type { Config } from '../config.js';
 import type { Etat } from '../etat.js';
+import { ErreurGpu, utiliserGpu } from '../gpu/verrou.js';
 import { FournisseurClaudeCli } from './claude-cli.js';
 import { avecJournal } from './journal-appels.js';
 import { FournisseurOpenAI } from './openai.js';
@@ -18,7 +19,24 @@ function fournisseurNomme(nom: string, config: Config, donnees: string, etat: Et
     throw new ErreurIA('config', `Fournisseur d'IA « ${nom} » non déclaré dans config.yaml (ia.fournisseurs) ; déclarés : ${connus}`);
   }
   // Autre type d'API : son adaptateur se choisit ici, d'après d.type.
-  return avecJournal(new FournisseurOpenAI({ ...d, nom, delaiMs: d.delaiSecondes * 1000 }), etat, d.modeleParDefaut);
+  const journalise = avecJournal(new FournisseurOpenAI({ ...d, nom, delaiMs: d.delaiSecondes * 1000 }), etat, d.modeleParDefaut);
+  return d.gpu ? sousVerrouGpu(journalise, d.vramMinMo) : journalise;
+}
+
+/** Modèle local : un seul travail à la fois sur la carte. L'attente n'entre ni dans le délai ni dans la durée de l'appel. */
+function sousVerrouGpu(fournisseur: FournisseurIA, vramMinMo: number | undefined): FournisseurIA {
+  return {
+    nom: fournisseur.nom,
+    async appeler(demande) {
+      const libelle = `appel au modèle « ${fournisseur.nom} »${demande.motif ? ` (${demande.motif})` : ''}`;
+      try {
+        return await utiliserGpu({ libelle, vramMinMo }, () => fournisseur.appeler(demande));
+      } catch (e) {
+        if (e instanceof ErreurGpu) throw new ErreurIA('gpu', e.message);
+        throw e;
+      }
+    },
+  };
 }
 
 /**

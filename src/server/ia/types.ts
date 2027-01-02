@@ -49,6 +49,7 @@ export type CodeErreurIA =
   | 'cle' // clé absente du coffre ou refusée
   | 'contexte' // texte trop long pour le modèle
   | 'outils' // le fournisseur expose des outils : appel refusé
+  | 'gpu' // carte graphique indisponible (attente maximale, mémoire vidéo)
   | 'fichiers'; // le dossier neutre a changé pendant l'appel
 
 export class ErreurIA extends Error {

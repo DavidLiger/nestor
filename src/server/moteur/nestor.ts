@@ -7,11 +7,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { lireConfig, type Config } from '../config.js';
 import { Etat } from '../etat.js';
+import { reglerGpu } from '../gpu/verrou.js';
 import { creerFournisseur } from '../ia/fabrique.js';
 import type { Journal } from '../journal.js';
 import { gestionnairesLot, gestionnairesLotInertes, MACHINE_LOT } from '../lots/machine.js';
 import { Executeur } from './commandes.js';
-import { commandesDemo, FournisseurSimule, MACHINE_DEMO } from './demo.js';
+import { commandesDemo, FournisseurSimule, MACHINE_DEMO, MACHINE_DEMO_GPU, MACHINE_DEMO_GPU_MEMOIRE } from './demo.js';
 import { FileTaches } from './file.js';
 import { gestionnaireCommande, gestionnaireIA } from './gestionnaires.js';
 import { Moteur } from './moteur.js';
@@ -36,6 +37,7 @@ export function creerMoteurNestor(donnees: string, o: OptionsMoteurNestor = {}):
         return initiale;
       }
     };
+    reglerGpu({ attenteMaxMs: () => config().gpu.attenteMaxMinutes * 60_000, ...(o.journal ? { journal: o.journal } : {}) });
     lot = gestionnairesLot({
       donnees,
       ia: creerFournisseur(config, donnees, etat),
@@ -46,7 +48,7 @@ export function creerMoteurNestor(donnees: string, o: OptionsMoteurNestor = {}):
   }
   return new Moteur({
     file: new FileTaches(donnees),
-    machines: [MACHINE_DEMO, MACHINE_LOT],
+    machines: [MACHINE_DEMO, MACHINE_DEMO_GPU, MACHINE_DEMO_GPU_MEMOIRE, MACHINE_LOT],
     gestionnaires: {
       ia: gestionnaireIA(new FournisseurSimule()),
       commande: gestionnaireCommande(new Executeur(commandesDemo(donnees))),

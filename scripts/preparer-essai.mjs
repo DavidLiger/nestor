@@ -14,7 +14,7 @@ if (!reelles || !essai || !/^\d+$/.test(port ?? '')) {
   const reelle = lire(path.join(reelles, 'config.yaml'));
   const fichier = path.join(essai, 'config.yaml');
   const config = { projets: [], ...lire(fichier), port: Number(port) };
-  const reprises = ['nom', 'motDePasse', 'dureeSessionJours', 'ia', 'patchs', 'lots'].filter((cle) => reelle[cle] !== undefined);
+  const reprises = ['nom', 'motDePasse', 'dureeSessionJours', 'ia', 'gpu', 'patchs', 'lots'].filter((cle) => reelle[cle] !== undefined);
   for (const cle of reprises) config[cle] = reelle[cle];
   fs.mkdirSync(essai, { recursive: true });
   fs.writeFileSync(fichier, YAML.stringify(config), 'utf8');

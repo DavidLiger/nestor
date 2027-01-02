@@ -1,6 +1,7 @@
 /**
  * Moteur de démonstration (L1-04), sur la base de Nestor (<donnees>/etat/nestor.db) :
  *   node dist/server/cli/moteur-demo.js ajouter [n]                       n tâches de démonstration en file
+ *   node dist/server/cli/moteur-demo.js gpu [memoire]                     une tâche « commande GPU » en file (L2-02)
  *   node dist/server/cli/moteur-demo.js etat                              tâches, passages, alertes ouvertes
  *   node dist/server/cli/moteur-demo.js decider <id> oui|non [commentaire]
  *   node dist/server/cli/moteur-demo.js preuve [--demarrer]              redémarrage réel de Nestor en pleine file
@@ -13,7 +14,7 @@ import { parseArgs } from 'node:util';
 import { dossierDonnees, racineDepot } from '../chemins.js';
 import { lireConfig } from '../config.js';
 import { Etat } from '../etat.js';
-import { DUREE_COMMANDE_DEMO_S, MACHINE_DEMO } from '../moteur/demo.js';
+import { DUREE_COMMANDE_DEMO_S, MACHINE_DEMO, MACHINE_DEMO_GPU, MACHINE_DEMO_GPU_MEMOIRE } from '../moteur/demo.js';
 import { creerMoteurNestor } from '../moteur/nestor.js';
 import { INTERROMPUE, type Passage, type Tache } from '../moteur/file.js';
 
@@ -212,6 +213,9 @@ try {
   if (action === 'ajouter') {
     const n = Number(reste[0] ?? 1);
     for (let i = 0; i < n; i++) log(`Tâche ${moteur.ajouter(MACHINE_DEMO.nom, { n: i + 1 })} ajoutée`);
+  } else if (action === 'gpu') {
+    const machine = reste[0] === 'memoire' ? MACHINE_DEMO_GPU_MEMOIRE : MACHINE_DEMO_GPU;
+    log(`Tâche ${moteur.ajouter(machine.nom, {})} ajoutée (${machine.nom})`);
   } else if (action === 'etat') {
     for (const t of file.liste(10).reverse()) log(decrire(t));
     const etat = new Etat(donnees);
@@ -225,7 +229,7 @@ try {
     await preuve();
     console.log(`\nRESULTAT : ${ok ? 'OK' : 'KO'}`);
   } else {
-    throw new Error('Usage : moteur-demo ajouter [n] | etat | decider <id> oui|non [commentaire] | preuve [--demarrer]');
+    throw new Error('Usage : moteur-demo ajouter [n] | gpu [memoire] | etat | decider <id> oui|non [commentaire] | preuve [--demarrer]');
   }
 } catch (err) {
   console.log(`ERREUR ${(err as Error).message}`);

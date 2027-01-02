@@ -5,6 +5,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { secureHeaders } from 'hono/secure-headers';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { routesAccueil } from './api/accueil.js';
+import { abonnerGpu } from './gpu/verrou.js';
 import { routesFlux } from './api/flux.js';
 import { routesLecture } from './api/lecture.js';
 import { routesLots, type Decideur } from './api/lots.js';
@@ -150,6 +151,9 @@ export function creerApp({ donnees, dossierWeb, version, journal, cookie = COOKI
     }),
   );
 
+  // Une attente de la carte graphique commence, change ou finit : l'interface relit.
+  const libererGpu = abonnerGpu(() => fileLecture.bus.emettre({ type: 'passage', tacheId: 0, machine: 'gpu', etape: 'attente', issue: 'attente' }));
+
   // Lots de l'écran « Lot en cours » : vue d'un lot, décisions de David, annulation.
   app.route('/api', routesLots({ file: fileLecture, config: () => lireConfig(donnees), etat, donnees, decider, annulerGit, journal }));
 
@@ -175,6 +179,7 @@ export function creerApp({ donnees, dossierWeb, version, journal, cookie = COOKI
   return {
     app,
     fermer: () => {
+      libererGpu();
       etat.fermer();
       if (!file) fileLecture.fermer();
     },

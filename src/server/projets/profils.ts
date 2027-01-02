@@ -29,6 +29,9 @@ const schemaCommandeOS = z
     args: z.array(z.string()).default([]),
     delaiSecondes: z.number().positive().max(24 * 3600),
     env: z.record(z.string(), z.string()).default({}),
+    /** Commande qui utilise la carte graphique (verrou GPU), et mémoire vidéo libre exigée en Mio. */
+    gpu: z.boolean().optional(),
+    vramMinMo: z.number().int().min(1).optional(),
   })
   .strict();
 const schemaParOS = z.object({ windows: schemaCommandeOS, linux: schemaCommandeOS.optional(), macos: schemaCommandeOS.optional() }).strict();
@@ -109,7 +112,14 @@ export interface OptionsDeclarations {
  */
 export function declarationsProfil(profil: Profil, dossierTravail: string, o: OptionsDeclarations = {}): DeclarationsCommandes {
   const plateforme = o.plateforme ?? plateformeCourante();
-  const decl = (c: CommandeOS, args = c.args) => ({ executable: c.executable, args, dossier: dossierTravail, delaiSecondes: c.delaiSecondes, env: c.env });
+  const decl = (c: CommandeOS, args = c.args) => ({
+    executable: c.executable,
+    args,
+    dossier: dossierTravail,
+    delaiSecondes: c.delaiSecondes,
+    env: c.env,
+    ...(c.gpu ? { gpu: true, vramMinMo: c.vramMinMo } : {}),
+  });
   const r: DeclarationsCommandes = {};
   for (const p of profil.prerequis) r[`prerequis-${p.id}`] = decl(pourOS(p.commande, plateforme, `${profil.id} prérequis ${p.id}`));
   for (const nom of COMMANDES_PROFIL) {

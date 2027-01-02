@@ -4,6 +4,7 @@
  * les attentes de David et ce que fait le travailleur. Aucune décision ici (décisions : api/lots.ts).
  */
 import { Hono } from 'hono';
+import { attentesGpu } from '../gpu/verrou.js';
 import type { Config } from '../config.js';
 import type { FileTaches, Tache } from '../moteur/file.js';
 import { racineDepot } from '../patchs/git.js';
@@ -107,7 +108,9 @@ export function routesLecture({ file, config, systeme }: OptionsLecture): Hono {
   api.get('/etat', (c) => {
     const t = file.liste(1000).filter((x) => x.etat === 'en-cours').at(-1);
     const travail = t ? { tacheId: t.id, projet: entreeDe(t).projet ?? null, lot: entreeDe(t).lot ?? null, etape: t.etape, ...avancement(t) } : null;
-    return c.json({ ...(systeme?.() ?? {}), auRepos: !t, travail });
+    // Attentes de la carte graphique sur lesquelles David peut agir (compteur « À faire pour moi »).
+    const gpuMemoire = attentesGpu().filter((a) => a.motif === 'memoire').length;
+    return c.json({ ...(systeme?.() ?? {}), auRepos: !t, travail, gpuMemoire });
   });
 
   return api;

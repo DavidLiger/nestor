@@ -6,7 +6,7 @@
 import { Demande } from '../composants/Demande';
 import { useBrouillon } from '../saisie';
 import { useEffect, useState, type CSSProperties } from 'react';
-import { lireAccueil, type AttenteAccueil, type ProjetAccueil, type TravailAccueil, type VueAccueil } from '../accueil';
+import { lireAccueil, type AttenteAccueil, type AttenteGpuAccueil, type ProjetAccueil, type TravailAccueil, type VueAccueil } from '../accueil';
 import { Icone } from '../composants/Icones';
 import { Mascotte } from '../composants/Mascotte';
 import { ErreurNonConnecte } from '../donnees';
@@ -98,7 +98,8 @@ function Bandeau({ v, ouvrir }: { v: VueAccueil; ouvrir: Ouvrir }) {
     setPassees(v.attentes.every((x) => suite.includes(cle(x))) ? [] : suite);
   };
   const h = new Date().getHours();
-  const n = v.attentes.length;
+  const memoire = v.gpu.find((g) => g.motif === 'memoire');
+  const n = v.attentes.length + v.gpu.filter((g) => g.motif === 'memoire').length;
   const t = v.travail;
   return (
     <section aria-label="Prochaine action" className="flex flex-wrap items-center" style={{ gap: 24, padding: '26px 28px', borderRadius: 20, background: '#1E2A44', color: '#FFFFFF' }}>
@@ -132,6 +133,11 @@ function Bandeau({ v, ouvrir }: { v: VueAccueil; ouvrir: Ouvrir }) {
                 </button>
               )}
             </div>
+          </>
+        ) : memoire ? (
+          <>
+            <span style={{ fontSize: 16, fontWeight: 600 }}>Libérer la carte graphique</span>
+            <span style={{ fontSize: 13, color: GRIS }}>{memoire.raison}</span>
           </>
         ) : (
           <span style={{ fontSize: 14, color: GRIS }}>Rien à faire pour toi.</span>
@@ -197,7 +203,9 @@ function Carte({ p, ouvrir }: { p: ProjetAccueil; ouvrir: Ouvrir }) {
 
 const TONS = { ok: '#2F7D4F', ko: '#B42318', toi: '#C9962E', info: '#2B4C8C' } as const;
 
-function AFaire({ attentes, ouvrir }: { attentes: AttenteAccueil[]; ouvrir: Ouvrir }) {
+function AFaire({ attentes, gpu, ouvrir }: { attentes: AttenteAccueil[]; gpu: AttenteGpuAccueil[]; ouvrir: Ouvrir }) {
+  // Seule la mémoire qui manque demande un geste ; le verrou se libère seul.
+  const memoire = gpu.filter((g) => g.motif === 'memoire');
   return (
     <section id="a-faire" className="carte accueil-afaire" aria-label="À faire pour moi">
       <div className="flex items-center justify-between">
@@ -205,10 +213,23 @@ function AFaire({ attentes, ouvrir }: { attentes: AttenteAccueil[]; ouvrir: Ouvr
           À faire pour moi
         </h2>
         <span aria-label="Nombre d'attentes" style={{ padding: '3px 10px', borderRadius: 10, background: '#FDF0E1', color: '#9A4A0B', fontSize: 12, fontWeight: 600 }}>
-          {attentes.length}
+          {attentes.length + memoire.length}
         </span>
       </div>
-      {!attentes.length && <span style={{ fontSize: 14, color: GRIS }}>Rien pour l'instant.</span>}
+      {memoire.map((g) => (
+        <div key={`gpu-${g.id}`} className="flex items-center" style={{ gap: 12, padding: 12, borderRadius: 12, background: '#FBFAF6', border: '1px solid #EFEBE3', fontSize: 14 }}>
+          <span className="flex items-center justify-center" style={{ width: 36, height: 36, borderRadius: 10, background: '#FDF0E1', color: '#9A4A0B', flexShrink: 0 }}>
+            <Icone nom="lot" taille={18} />
+          </span>
+          <span className="flex min-w-0 flex-col" style={{ gap: 2 }}>
+            <b>Libérer la carte graphique</b>
+            <span style={{ color: GRIS, fontSize: 13 }}>
+              {g.libelle} · {g.raison} · {depuis(g.depuis)}
+            </span>
+          </span>
+        </div>
+      ))}
+      {!attentes.length && !memoire.length && <span style={{ fontSize: 14, color: GRIS }}>Rien pour l'instant.</span>}
       {attentes.map((a) => (
         <button
           key={a.tacheId}
@@ -236,8 +257,9 @@ function AFaire({ attentes, ouvrir }: { attentes: AttenteAccueil[]; ouvrir: Ouvr
   );
 }
 
-function JeTravaille({ travail, suite }: { travail: TravailAccueil | null; suite: TravailAccueil[] }) {
-  const fait = travail?.n !== undefined && travail.total ? Math.round(((travail.n - 1) * 100) / travail.total) : null;
+function JeTravaille({ travail, suite, gpu }: { travail: TravailAccueil | null; suite: TravailAccueil[]; gpu: AttenteGpuAccueil[] }) {
+  const attente = gpu[0] ? `j'attends la carte graphique : ${gpu[0].raison}` : null;
+  const fait = !attente && travail?.n !== undefined && travail.total ? Math.round(((travail.n - 1) * 100) / travail.total) : null;
   const prochain = suite[0];
   return (
     <section className="carte" aria-label="Je travaille sur">
@@ -251,7 +273,7 @@ function JeTravaille({ travail, suite }: { travail: TravailAccueil | null; suite
               {[travail.nomProjet, travail.lot].filter(Boolean).join(' · ') || `Tâche ${travail.tacheId}`}
             </b>
             <br />
-            <span style={{ color: GRIS }}>{activite(travail.etape, travail.n, travail.total)}</span>
+            <span style={{ color: GRIS }}>{attente ?? activite(travail.etape, travail.n, travail.total)}</span>
           </span>
           {fait !== null && (
             <span aria-hidden="true" style={{ display: 'block', height: 6, borderRadius: 3, background: '#EFEBE3' }}>
@@ -260,7 +282,7 @@ function JeTravaille({ travail, suite }: { travail: TravailAccueil | null; suite
           )}
         </>
       ) : (
-        <span style={{ fontSize: 14, color: GRIS }}>Aucune tâche en cours.</span>
+        <span style={{ fontSize: 14, color: GRIS }}>{attente ?? 'Aucune tâche en cours.'}</span>
       )}
       {prochain && (
         <span style={{ fontSize: 13, color: GRIS }}>
@@ -380,8 +402,8 @@ export function Accueil({ projet, nomProjet, tic, projetsSuivis, onOuvrirLot, on
         </section>
       </div>
       <aside aria-label="Widgets" className="accueil-aside flex flex-col" style={{ flex: '1 1 320px', maxWidth: 400, gap: 18 }}>
-        <AFaire attentes={v.attentes} ouvrir={onOuvrirLot} />
-        <JeTravaille travail={v.travail} suite={v.suite} />
+        <AFaire attentes={v.attentes} gpu={v.gpu} ouvrir={onOuvrirLot} />
+        <JeTravaille travail={v.travail} suite={v.suite} gpu={v.gpu} />
         <section className="carte" aria-label="Cohérence du plan">
           <h2 className="m-0" style={titreCarte}>
             Cohérence du plan

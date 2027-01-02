@@ -121,7 +121,7 @@ export function BarreHaut({ donnees, projet, onProjet, onDeconnexion, onAFaire }
       >
         À faire pour moi
         <span style={{ padding: '0 8px', borderRadius: 10, background: '#1E2A44', color: '#FFFFFF', fontSize: 13 }}>
-          {donnees.attentes.length}
+          {donnees.attentes.length + (donnees.etat?.gpuMemoire ?? 0)}
         </span>
       </button>
 
